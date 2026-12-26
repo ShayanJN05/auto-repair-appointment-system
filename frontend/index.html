@@ -1,0 +1,1477 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>اتوکلینیک هوشمند | سامانه نوبت‌دهی تعمیرگاه خودرو</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Vazirmatn', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#fffbeb', 100: '#fef3c7', 200: '#fde68a',
+              400: '#fbbf24', 500: '#f59e0b', 600: '#d97706', 700: '#b45309'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Vazirmatn', system-ui, sans-serif; }
+    .glass { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .plate-box {
+      display: inline-flex; align-items: stretch; border: 2px solid #1e293b;
+      border-radius: 0.5rem; overflow: hidden; background: #fff; font-weight: 800;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08); direction: ltr;
+    }
+    .plate-ir {
+      background: #1d4ed8; color: #fff; font-size: 9px; padding: 2px 5px;
+      display: flex; flex-direction: column; justify-content: center; align-items: center; line-height: 1.1;
+    }
+    .plate-num { padding: 3px 10px; font-size: 0.8rem; color: #0f172a; letter-spacing: 0.5px; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col lg:flex-row">
+
+  <!-- Mobile Header -->
+  <div class="lg:hidden bg-slate-950 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-lg">
+        <i data-lucide="wrench" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <div class="font-extrabold text-sm">اتوکلینیک هوشمند</div>
+        <div class="text-[11px] text-slate-400">سامانه نوبت‌دهی تعمیرگاه</div>
+      </div>
+    </div>
+    <button onclick="toggleMobileSidebar()" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700">
+      <i data-lucide="menu" class="w-5 h-5"></i>
+    </button>
+  </div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed inset-y-0 right-0 z-50 w-72 bg-slate-950 text-slate-200 flex flex-col justify-between transform translate-x-full lg:translate-x-0 lg:static transition-transform duration-200 shadow-2xl shrink-0">
+    <div class="p-5 space-y-6 overflow-y-auto">
+      <!-- Brand -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20">
+            <i data-lucide="wrench" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h1 class="font-extrabold text-base text-white tracking-tight">اتوکلینیک هوشمند</h1>
+            <p class="text-[11px] text-slate-400">Auto Repair System v2.0</p>
+          </div>
+        </div>
+        <button onclick="toggleMobileSidebar()" class="lg:hidden text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Active User Profile Card -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex items-center gap-3">
+          <div id="sidebar-avatar" class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center justify-center font-extrabold text-sm">؟</div>
+          <div class="min-w-0 flex-1">
+            <div id="sidebar-name" class="font-bold text-sm text-white truncate">در حال اتصال...</div>
+            <div id="sidebar-mobile" class="text-[11px] text-slate-400 truncate">---</div>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+          <span id="sidebar-role-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">...</span>
+          <button onclick="openModal('otp-modal')" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i> ورود با OTP
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs (Role-aware) -->
+      <div class="space-y-1">
+        <div class="text-[11px] font-bold text-slate-500 px-2 pb-1">منوی پنل فعال</div>
+        <nav id="sidebar-nav" class="space-y-1"></nav>
+      </div>
+
+      <!-- Quick Role Switcher (Demo Mode) -->
+      <div class="space-y-2 pt-3 border-t border-slate-800/80">
+        <div class="flex items-center justify-between px-1">
+          <span class="text-[11px] font-bold text-slate-400">تغییر سریع نقش (حالت ارزیابی)</span>
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5 text-xs">
+          <button onclick="demoLogin('CUSTOMER')" data-role="CUSTOMER" class="role-btn flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-800 hover:bg-slate-800 transition">
+            <i data-lucide="user" class="w-3.5 h-3.5"></i> مشتری
+          </button>
+          <button onclick="demoLogin('RECEPTIONIST')" data-role="RECEPTIONIST" class="role-btn flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-800 hover:bg-slate-800 transition">
+            <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> پذیرشگر
+          </button>
+          <button onclick="demoLogin('MECHANIC')" data-role="MECHANIC" class="role-btn flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-800 hover:bg-slate-800 transition">
+            <i data-lucide="cog" class="w-3.5 h-3.5"></i> مکانیک
+          </button>
+          <button onclick="demoLogin('ADMIN')" data-role="ADMIN" class="role-btn flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-800 hover:bg-slate-800 transition">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> مدیر
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer Links -->
+    <div class="p-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+      <a href="/docs" target="_blank" class="flex items-center gap-1.5 text-sky-400 hover:text-sky-300 font-medium">
+        <i data-lucide="book-open" class="w-4 h-4"></i> مستندات Swagger
+      </a>
+      <button onclick="refreshAll(true)" class="flex items-center gap-1 hover:text-white transition" title="بروزرسانی اطلاعات">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> همگام‌سازی
+      </button>
+    </div>
+  </aside>
+
+  <!-- Sidebar Overlay on Mobile -->
+  <div id="sidebar-overlay" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-950/60 z-40 hidden lg:hidden"></div>
+
+  <!-- Main Content Area -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Bar -->
+    <header class="glass border-b border-slate-200/80 sticky top-0 z-30 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 id="page-title" class="text-lg sm:text-xl font-extrabold text-slate-900">داشبورد سامانه</h2>
+        <p id="page-subtitle" class="text-xs text-slate-500 mt-0.5">مدیریت یکپارچه نوبت‌ها، خودروها، تعمیرات و پرداخت</p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <div id="api-status-pill" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span> متصل به FastAPI
+        </div>
+        <button id="header-primary-btn" class="hidden"></button>
+      </div>
+    </header>
+
+    <!-- Dynamic Workspace -->
+    <main id="workspace" class="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6 fade-in">
+      <div class="flex flex-col items-center justify-center py-20 text-slate-400 gap-3">
+        <div class="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
+        <span class="text-sm font-medium">در حال اتصال به سرور و بارگذاری اطلاعات...</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 left-5 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- ================= MODALS ================= -->
+
+  <!-- 1. OTP Login Modal (UC01) -->
+  <div id="otp-modal" class="modal fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl border border-slate-200 fade-in">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center"><i data-lucide="smartphone" class="w-5 h-5"></i></div>
+          <div>
+            <h3 class="font-extrabold text-base text-slate-900">ورود یا ثبت‌نام با OTP</h3>
+            <p class="text-[11px] text-slate-500">احراز هویت دو مرحله‌ای (FR-01 / NFR-03)</p>
+          </div>
+        </div>
+        <button onclick="closeModal('otp-modal')" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">شماره موبایل</label>
+          <input id="otp-mobile" type="tel" dir="ltr" placeholder="09121111111" class="w-full border border-slate-300 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none rounded-xl px-3.5 py-2.5 text-sm text-left" />
+        </div>
+        <button onclick="requestOtp()" class="w-full bg-slate-900 hover:bg-slate-800 text-white py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2">
+          <i data-lucide="send" class="w-4 h-4"></i> ارسال کد تایید پیامکی
+        </button>
+
+        <div id="otp-step2" class="hidden space-y-3 pt-4 border-t border-slate-200">
+          <div id="otp-debug-box" class="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center justify-between text-xs">
+            <span class="text-amber-900">کد آزمایشی: <b id="otp-debug-val" class="text-sm tracking-widest"></b></span>
+            <button onclick="fillDebugOtp()" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold hover:bg-amber-400">جایگذاری</button>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">کد تایید ۶ رقمی</label>
+            <input id="otp-code" type="text" dir="ltr" placeholder="123456" class="w-full border border-slate-300 focus:border-emerald-500 outline-none rounded-xl px-3.5 py-2.5 text-sm text-center tracking-[0.4em] font-bold" />
+          </div>
+          <div id="otp-new-user-fields" class="hidden space-y-2.5">
+            <input id="otp-fullname" type="text" placeholder="نام و نام خانوادگی (الزامی برای کاربر جدید)" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+            <input id="otp-address" type="text" placeholder="آدرس پستی (اختیاری)" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+          <button onclick="verifyOtp()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-sm font-bold transition">تایید و ورود به سامانه</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Reschedule Modal (FR-04) -->
+  <div id="reschedule-modal" class="modal fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl fade-in">
+      <div class="flex justify-between items-center">
+        <h3 class="font-extrabold text-base text-slate-900">جابجایی زمان نوبت (UC04)</h3>
+        <button onclick="closeModal('reschedule-modal')" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <input type="hidden" id="resched-id" />
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">تاریخ جدید</label>
+          <input id="resched-date" type="date" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">بازه زمانی جدید</label>
+          <select id="resched-slot" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm">
+            <option>08:00-10:00</option><option>09:00-11:00</option><option>11:00-12:00</option><option>13:00-15:00</option><option>15:00-17:00</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('reschedule-modal')" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-bold hover:bg-slate-50">انصراف</button>
+        <button onclick="submitReschedule()" class="flex-1 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold hover:bg-amber-400">ثبت زمان جدید</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Reject Modal (FR-05) -->
+  <div id="reject-modal" class="modal fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl fade-in">
+      <div class="flex justify-between items-center">
+        <h3 class="font-extrabold text-base text-rose-700">رد درخواست نوبت (UC05)</h3>
+        <button onclick="closeModal('reject-modal')" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <input type="hidden" id="reject-id" />
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">علت رد نوبت (الزامی)</label>
+          <textarea id="reject-reason" rows="3" placeholder="مثلاً: تکمیل ظرفیت فنی بخش موتور در این شیفت..." class="w-full border border-slate-300 rounded-xl p-3 text-sm"></textarea>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">پیشنهاد سانس جایگزین (اختیاری)</label>
+          <select id="reject-suggested" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm">
+            <option value="">بدون پیشنهاد</option>
+            <option>08:00-10:00</option><option>09:00-11:00</option><option>11:00-12:00</option><option>13:00-15:00</option><option>15:00-17:00</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('reject-modal')" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">انصراف</button>
+        <button onclick="submitReject()" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">ثبت رد و ارسال پیامک</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Extra Cost Modal (FR-06) -->
+  <div id="extra-modal" class="modal fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl fade-in">
+      <div class="flex justify-between items-center">
+        <h3 class="font-extrabold text-base text-slate-900">ثبت درخواست قطعه / هزینه اضافی (UC06)</h3>
+        <button onclick="closeModal('extra-modal')" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <input type="hidden" id="extra-id" />
+      <p class="text-xs text-slate-500 bg-amber-50 border border-amber-200 p-3 rounded-xl">مطابق الزام FR-06، تا زمان تایید یا رد این هزینه توسط مشتری، امکان اعلام وضعیت «آماده تحویل» وجود ندارد.</p>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">مبلغ اضافی (تومان)</label>
+          <input id="extra-amount" type="number" min="1000" step="50000" placeholder="450000" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">شرح قطعه یا عملیات فنی</label>
+          <textarea id="extra-desc" rows="2" placeholder="مثلاً: تعویض واشر درب سوپاپ و شمع‌ها" class="w-full border border-slate-300 rounded-xl p-3 text-sm"></textarea>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('extra-modal')" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">انصراف</button>
+        <button onclick="submitExtraCost()" class="flex-1 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold hover:bg-amber-400">ارسال برای تایید مشتری</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Invoice & Payment Modal (FR-07) -->
+  <div id="invoice-modal" class="modal fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl fade-in">
+      <div class="flex justify-between items-center border-b border-slate-200 pb-4">
+        <div>
+          <h3 class="font-extrabold text-base text-slate-900">صورتحساب نهایی و تسویه (UC07)</h3>
+          <p id="inv-tracking" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button onclick="closeModal('invoice-modal')" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="inv-body" class="space-y-3 text-sm"></div>
+      <div id="inv-actions" class="grid grid-cols-2 gap-3 pt-2"></div>
+    </div>
+  </div>
+
+  <!-- 6. Edit Service Modal (FR-08) -->
+  <div id="service-modal" class="modal fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl fade-in">
+      <div class="flex justify-between items-center">
+        <h3 id="svc-modal-title" class="font-extrabold text-base text-slate-900">مدیریت سرویس</h3>
+        <button onclick="closeModal('service-modal')" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <input type="hidden" id="svc-edit-id" />
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">عنوان سرویس</label>
+          <input id="svc-name" type="text" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">مدت استاندارد (دقیقه)</label>
+            <input id="svc-dur" type="number" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">تعرفه پایه (تومان)</label>
+            <input id="svc-price" type="number" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">توضیحات فنی</label>
+          <textarea id="svc-desc" rows="2" class="w-full border border-slate-300 rounded-xl p-3 text-sm"></textarea>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('service-modal')" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">انصراف</button>
+        <button onclick="submitService()" class="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800">ذخیره تغییرات</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const API = '';
+const TIME_SLOTS = ['08:00-10:00', '09:00-11:00', '11:00-12:00', '13:00-15:00', '15:00-17:00'];
+
+const STATUS_META = {
+  PENDING:     { label: 'در انتظار تایید',      step: 1, cls: 'bg-amber-100 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
+  CONFIRMED:   { label: 'تایید و تخصیص مکانیک', step: 2, cls: 'bg-sky-100 text-sky-800 border-sky-200',       dot: 'bg-sky-500' },
+  IN_PROGRESS: { label: 'در حال تعمیر',         step: 3, cls: 'bg-indigo-100 text-indigo-800 border-indigo-200', dot: 'bg-indigo-500' },
+  READY:       { label: 'آماده تحویل',          step: 4, cls: 'bg-emerald-100 text-emerald-800 border-emerald-200', dot: 'bg-emerald-500' },
+  COMPLETED:   { label: 'تحویل و تسویه‌شده',     step: 5, cls: 'bg-slate-200 text-slate-700 border-slate-300', dot: 'bg-slate-500' },
+  CANCELLED:   { label: 'لغو شده',              step: 0, cls: 'bg-rose-100 text-rose-800 border-rose-200',    dot: 'bg-rose-500' },
+};
+
+const ROLE_LABELS = {
+  CUSTOMER: 'مشتری',
+  RECEPTIONIST: 'پذیرشگر تعمیرگاه',
+  MECHANIC: 'مکانیک متخصص',
+  ADMIN: 'مدیر سیستم',
+};
+
+const ROLE_TABS = {
+  CUSTOMER: [
+    { id: 'overview', label: 'نوبت‌ها و پیگیری', icon: 'calendar-clock' },
+    { id: 'book',     label: 'رزرو نوبت جدید',   icon: 'plus-circle' },
+    { id: 'vehicles', label: 'خودروهای من',      icon: 'car' },
+  ],
+  RECEPTIONIST: [
+    { id: 'queue',    label: 'صف پذیرش و تخصیص', icon: 'clipboard-list' },
+    { id: 'all',      label: 'کل پرونده‌ها',     icon: 'folder-kanban' },
+  ],
+  MECHANIC: [
+    { id: 'jobs',     label: 'پرونده‌های فعال من', icon: 'wrench' },
+    { id: 'done',     label: 'سابقه تعمیرات',      icon: 'check-circle-2' },
+  ],
+  ADMIN: [
+    { id: 'analytics', label: 'داشبورد و گزارش مالی', icon: 'bar-chart-3' },
+    { id: 'services',  label: 'مدیریت سرویس‌ها',      icon: 'settings-2' },
+    { id: 'users',     label: 'کاربران و نقش‌ها',     icon: 'users' },
+    { id: 'sms',       label: 'لاگ پیامک‌های ارسالی', icon: 'message-square-text' },
+  ],
+};
+
+let state = {
+  token: localStorage.getItem('ar_token') || null,
+  user: JSON.parse(localStorage.getItem('ar_user') || 'null'),
+  activeTab: null,
+  filterStatus: 'ALL',
+  searchQuery: '',
+  capacityInfo: null,
+  debugOtp: null,
+  services: [],
+  mechanics: [],
+  vehicles: [],
+  appointments: [],
+  report: null,
+  notifications: [],
+  users: [],
+  chartInstance: null,
+};
+
+// --- Utilities ---
+function fmtMoney(v) { return Number(v || 0).toLocaleString('fa-IR') + ' تومان'; }
+function fmtDateTime(iso) {
+  if (!iso) return '-';
+  try { return new Date(iso).toLocaleString('fa-IR'); } catch { return iso; }
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function showToast(msg, type = 'success') {
+  const colors = {
+    success: 'bg-slate-900 border-emerald-500 text-white',
+    warning: 'bg-amber-600 border-amber-300 text-white',
+    error:   'bg-rose-600 border-rose-300 text-white',
+  };
+  const icons = { success: 'check-circle-2', warning: 'alert-triangle', error: 'x-circle' };
+  const wrap = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-2xl border-r-4 text-xs font-semibold fade-in ${colors[type] || colors.success}`;
+  el.innerHTML = `<i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i><span class="leading-5">${escapeHtml(msg)}</span>`;
+  wrap.appendChild(el);
+  lucide.createIcons({ nodes: [el] });
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, 4200);
+}
+
+function openModal(id) {
+  const m = document.getElementById(id);
+  m.classList.remove('hidden'); m.classList.add('flex');
+  lucide.createIcons({ nodes: [m] });
+}
+function closeModal(id) {
+  const m = document.getElementById(id);
+  m.classList.add('hidden'); m.classList.remove('flex');
+}
+function toggleMobileSidebar() {
+  document.getElementById('sidebar').classList.toggle('translate-x-full');
+  document.getElementById('sidebar-overlay').classList.toggle('hidden');
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+  const res = await fetch(API + path, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401) {
+      localStorage.removeItem('ar_token'); localStorage.removeItem('ar_user');
+    }
+    const detail = typeof data.detail === 'object' ? (data.detail.message || JSON.stringify(data.detail)) : (data.detail || 'خطا در ارتباط با سرور');
+    throw new Error(detail);
+  }
+  return data;
+}
+
+// --- Auth ---
+async function demoLogin(role) {
+  try {
+    const data = await apiFetch('/api/auth/demo-login', { method: 'POST', body: JSON.stringify({ role }) });
+    state.token = data.access_token;
+    state.user = data.user;
+    state.activeTab = ROLE_TABS[role][0].id;
+    state.filterStatus = 'ALL';
+    state.searchQuery = '';
+    localStorage.setItem('ar_token', state.token);
+    localStorage.setItem('ar_user', JSON.stringify(state.user));
+    showToast(`وارد پنل ${ROLE_LABELS[role]} (${data.user.full_name}) شدید.`);
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function requestOtp() {
+  const mobile = document.getElementById('otp-mobile').value.trim();
+  if (!mobile) return showToast('لطفاً شماره موبایل را وارد کنید.', 'error');
+  try {
+    const res = await apiFetch('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ mobile }) });
+    state.debugOtp = res.otp_debug_code || '';
+    document.getElementById('otp-step2').classList.remove('hidden');
+    document.getElementById('otp-debug-val').textContent = state.debugOtp || '---';
+    document.getElementById('otp-new-user-fields').classList.toggle('hidden', res.is_registered);
+    showToast(res.message);
+  } catch (e) { showToast(e.message, 'error'); }
+}
+function fillDebugOtp() {
+  document.getElementById('otp-code').value = state.debugOtp || '';
+}
+async function verifyOtp() {
+  const mobile = document.getElementById('otp-mobile').value.trim();
+  const otp_code = document.getElementById('otp-code').value.trim();
+  const full_name = document.getElementById('otp-fullname').value.trim() || null;
+  const address = document.getElementById('otp-address').value.trim() || null;
+  try {
+    const data = await apiFetch('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ mobile, otp_code, full_name, address }) });
+    state.token = data.access_token;
+    state.user = data.user;
+    state.activeTab = ROLE_TABS[data.user.role][0].id;
+    localStorage.setItem('ar_token', state.token);
+    localStorage.setItem('ar_user', JSON.stringify(state.user));
+    closeModal('otp-modal');
+    showToast(`خوش آمدید، ${data.user.full_name}!`);
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+// --- Data Sync ---
+async function refreshAll(notify = false) {
+  if (!state.token || !state.user) return demoLogin('CUSTOMER');
+  if (!state.activeTab || !ROLE_TABS[state.user.role].some(t => t.id === state.activeTab)) {
+    state.activeTab = ROLE_TABS[state.user.role][0].id;
+  }
+
+  // Update Sidebar User Info
+  document.getElementById('sidebar-name').textContent = state.user.full_name;
+  document.getElementById('sidebar-mobile').textContent = state.user.mobile;
+  document.getElementById('sidebar-avatar').textContent = state.user.full_name.trim().slice(0, 1);
+  document.getElementById('sidebar-role-badge').textContent = ROLE_LABELS[state.user.role];
+
+  document.querySelectorAll('.role-btn').forEach(btn => {
+    const active = btn.dataset.role === state.user.role;
+    btn.className = `role-btn flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs transition ${
+      active
+        ? 'bg-amber-500 text-slate-950 border-amber-400 font-extrabold shadow-md shadow-amber-500/20'
+        : 'border-slate-800 text-slate-300 hover:bg-slate-800'
+    }`;
+  });
+
+  renderSidebarNav();
+
+  try {
+    const [services, mechanics, appointments] = await Promise.all([
+      apiFetch('/api/services'),
+      apiFetch('/api/services/mechanics'),
+      apiFetch('/api/appointments'),
+    ]);
+    state.services = services;
+    state.mechanics = mechanics;
+    state.appointments = appointments;
+
+    if (state.user.role === 'CUSTOMER') {
+      state.vehicles = await apiFetch('/api/vehicles');
+    } else if (state.user.role === 'ADMIN') {
+      const [report, notifications, users] = await Promise.all([
+        apiFetch('/api/admin/reports'),
+        apiFetch('/api/admin/notifications'),
+        apiFetch('/api/admin/users'),
+      ]);
+      state.report = report;
+      state.notifications = notifications;
+      state.users = users;
+    }
+
+    renderWorkspace();
+    if (notify) showToast('اطلاعات با سرور همگام‌سازی شد.');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
+function renderSidebarNav() {
+  const tabs = ROLE_TABS[state.user.role] || [];
+  const nav = document.getElementById('sidebar-nav');
+  nav.innerHTML = tabs.map(t => {
+    const active = state.activeTab === t.id;
+    return `
+      <button onclick="switchTab('${t.id}')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
+        active ? 'bg-slate-800 text-amber-400 border border-slate-700' : 'text-slate-400 hover:text-white hover:bg-slate-900'
+      }">
+        <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+        <span>${t.label}</span>
+      </button>
+    `;
+  }).join('');
+  lucide.createIcons({ nodes: [nav] });
+}
+
+function switchTab(tabId) {
+  state.activeTab = tabId;
+  state.capacityInfo = null;
+  renderSidebarNav();
+  renderWorkspace();
+  if (window.innerWidth < 1024) {
+    document.getElementById('sidebar').classList.add('translate-x-full');
+    document.getElementById('sidebar-overlay').classList.add('hidden');
+  }
+}
+
+// --- Shared Visual Components ---
+function renderStepper(status) {
+  if (status === 'CANCELLED') {
+    return `<div class="flex items-center gap-1.5 text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5"><i data-lucide="ban" class="w-3.5 h-3.5"></i> این پرونده لغو شده است</div>`;
+  }
+  const steps = ['ثبت', 'تایید', 'تعمیر', 'آماده', 'تحویل'];
+  const current = STATUS_META[status]?.step || 1;
+  return `
+    <div class="flex items-center gap-1 w-full max-w-md pt-2">
+      ${steps.map((lbl, idx) => {
+        const s = idx + 1;
+        const done = s <= current;
+        return `
+          <div class="flex-1 flex flex-col items-center gap-1">
+            <div class="w-full h-1.5 rounded-full ${done ? 'bg-amber-500' : 'bg-slate-200'}"></div>
+            <span class="text-[10px] ${done ? 'text-slate-800 font-bold' : 'text-slate-400'}">${lbl}</span>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderPlate(plateStr) {
+  return `
+    <div class="plate-box">
+      <div class="plate-ir"><span>I.R.</span><span>IR</span></div>
+      <div class="plate-num">${escapeHtml(plateStr)}</div>
+    </div>
+  `;
+}
+
+function renderFilterBar() {
+  const statuses = [
+    { key: 'ALL', label: 'همه' },
+    { key: 'PENDING', label: 'در انتظار تایید' },
+    { key: 'CONFIRMED', label: 'تاییدشده' },
+    { key: 'IN_PROGRESS', label: 'در حال تعمیر' },
+    { key: 'READY', label: 'آماده تحویل' },
+    { key: 'COMPLETED', label: 'تکمیل‌شده' },
+    { key: 'CANCELLED', label: 'لغو شده' },
+  ];
+  return `
+    <div class="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap gap-1.5">
+        ${statuses.map(s => `
+          <button onclick="setFilter('${s.key}')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+            state.filterStatus === s.key ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }">${s.label}</button>
+        `).join('')}
+      </div>
+      <div class="relative w-full sm:w-64">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-2.5"></i>
+        <input value="${escapeHtml(state.searchQuery)}" oninput="setSearch(this.value)" placeholder="جستجو با کد رهگیری، خودرو، مشتری..." class="w-full bg-slate-50 border border-slate-200 rounded-xl pr-9 pl-3 py-2 text-xs outline-none focus:border-amber-500" />
+      </div>
+    </div>
+  `;
+}
+
+function getFilteredAppointments(baseList) {
+  return baseList.filter(a => {
+    if (state.filterStatus !== 'ALL' && a.status !== state.filterStatus) return false;
+    if (state.searchQuery.trim()) {
+      const q = state.searchQuery.trim().toLowerCase();
+      const hay = `${a.tracking_code} ${a.customer_name || ''} ${a.vehicle_label || ''} ${a.service_name || ''} ${a.mechanic_name || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function setFilter(st) { state.filterStatus = st; renderWorkspace(); }
+function setSearch(q) { state.searchQuery = q; renderWorkspace(); }
+
+// --- Main Workspace Router ---
+function renderWorkspace() {
+  const ws = document.getElementById('workspace');
+  const r = state.user.role;
+  const tab = state.activeTab;
+
+  const titleEl = document.getElementById('page-title');
+  const subEl = document.getElementById('page-subtitle');
+
+  if (r === 'CUSTOMER') {
+    if (tab === 'overview') {
+      titleEl.textContent = 'نوبت‌ها و پیگیری لحظه‌ای تعمیر';
+      subEl.textContent = 'مشاهده وضعیت خودرو، تایید هزینه‌های اضافی، جابجایی و پرداخت فاکتور';
+      ws.innerHTML = renderCustomerOverview();
+    } else if (tab === 'book') {
+      titleEl.textContent = 'رزرو آنلاین نوبت تعمیرگاه';
+      subEl.textContent = 'استعلام ظرفیت زنده، انتخاب سرویس و مکانیک متخصص دلخواه (FR-03)';
+      ws.innerHTML = renderCustomerBooking();
+    } else {
+      titleEl.textContent = 'گاراژ و خودروهای من';
+      subEl.textContent = 'مدیریت اطلاعات خودروها با اعتبارسنجی یکتایی پلاک (FR-02)';
+      ws.innerHTML = renderCustomerVehicles();
+    }
+  } else if (r === 'RECEPTIONIST') {
+    titleEl.textContent = tab === 'queue' ? 'صف درخواست‌های در انتظار پذیرش' : 'مدیریت تمام پرونده‌های تعمیرگاه';
+    subEl.textContent = 'بررسی، تایید یا رد نوبت‌ها و تخصیص مکانیک متخصص آزاد (FR-05)';
+    ws.innerHTML = renderReceptionistWorkspace(tab === 'queue');
+  } else if (r === 'MECHANIC') {
+    titleEl.textContent = tab === 'jobs' ? 'پرونده‌های تعمیراتی فعال من' : 'سابقه تعمیرات تکمیل‌شده';
+    subEl.textContent = 'تغییر وضعیت فنی، ثبت درخواست قطعه/هزینه اضافی و اعلام آماده تحویل (FR-06)';
+    ws.innerHTML = renderMechanicWorkspace(tab === 'done');
+  } else if (r === 'ADMIN') {
+    if (tab === 'analytics') {
+      titleEl.textContent = 'داشبورد مدیریتی و گزارش‌های مالی';
+      subEl.textContent = 'تحلیل عملکرد تعمیرگاه، درآمد کل و تفکیک وضعیت نوبت‌ها (FR-08)';
+      ws.innerHTML = renderAdminAnalytics();
+      setTimeout(initAdminChart, 30);
+    } else if (tab === 'services') {
+      titleEl.textContent = 'مدیریت سرویس‌ها و تعرفه‌های پایه';
+      subEl.textContent = 'تعریف و ویرایش خدمات، مدت زمان استاندارد و قیمت پایه (FR-08)';
+      ws.innerHTML = renderAdminServices();
+    } else if (tab === 'users') {
+      titleEl.textContent = 'کاربران و نقش‌های سیستم';
+      subEl.textContent = 'سلسله‌مراتب Single-Table Inheritance شامل مشتری، پذیرشگر، مکانیک و مدیر';
+      ws.innerHTML = renderAdminUsers();
+    } else {
+      titleEl.textContent = 'لاگ اعلان‌های پیامکی (Asynchronous SMS)';
+      subEl.textContent = 'گزارش ارسال ناهمگام پیامک‌ها در پس‌زمینه (NFR-01)';
+      ws.innerHTML = renderAdminSms();
+    }
+  }
+
+  lucide.createIcons({ nodes: [ws] });
+}
+
+// ==================== CUSTOMER VIEWS ====================
+function renderCustomerOverview() {
+  const activeCount = state.appointments.filter(a => ['PENDING', 'CONFIRMED', 'IN_PROGRESS', 'READY'].includes(a.status)).length;
+  const readyCount = state.appointments.filter(a => a.status === 'READY' && !a.is_paid).length;
+  const extraPending = state.appointments.filter(a => a.extra_cost > 0 && a.extra_cost_approved === null).length;
+  const list = getFilteredAppointments(state.appointments);
+
+  return `
+    <!-- KPI Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center"><i data-lucide="calendar-check" class="w-5 h-5"></i></div>
+        <div><div class="text-xs text-slate-500">نوبت‌های فعال</div><div class="text-xl font-extrabold text-slate-900">${activeCount}</div></div>
+      </div>
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center"><i data-lucide="car" class="w-5 h-5"></i></div>
+        <div><div class="text-xs text-slate-500">خودروهای ثبت‌شده</div><div class="text-xl font-extrabold text-slate-900">${state.vehicles.length}</div></div>
+      </div>
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center"><i data-lucide="credit-card" class="w-5 h-5"></i></div>
+        <div><div class="text-xs text-slate-500">آماده پرداخت</div><div class="text-xl font-extrabold text-emerald-600">${readyCount}</div></div>
+      </div>
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center"><i data-lucide="alert-circle" class="w-5 h-5"></i></div>
+        <div><div class="text-xs text-slate-500">نیازمند تایید هزینه</div><div class="text-xl font-extrabold text-rose-600">${extraPending}</div></div>
+      </div>
+    </div>
+
+    ${renderFilterBar()}
+
+    <!-- Appointments List -->
+    <div class="space-y-4">
+      ${list.map(a => {
+        const st = STATUS_META[a.status];
+        return `
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm hover:shadow-md transition space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-extrabold text-base text-slate-900 tracking-wide">${escapeHtml(a.tracking_code)}</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${st.cls}">${st.label}</span>
+                  ${a.is_paid ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">تسویه‌شده</span>` : ''}
+                </div>
+                <div class="text-sm font-bold text-slate-800">${escapeHtml(a.service_name)} — <span class="text-slate-500 font-medium">${escapeHtml(a.vehicle_label)}</span></div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                  <span class="flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> ${a.appointment_date}</span>
+                  <span class="flex items-center gap-1"><i data-lucide="clock" class="w-3.5 h-3.5"></i> ${a.time_slot}</span>
+                  <span class="flex items-center gap-1"><i data-lucide="user-cog" class="w-3.5 h-3.5"></i> مکانیک: ${escapeHtml(a.mechanic_name || 'در انتظار تخصیص')}</span>
+                </div>
+                ${a.problem_description ? `<p class="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 mt-1">${escapeHtml(a.problem_description)}</p>` : ''}
+              </div>
+
+              <div class="text-left space-y-1">
+                <div class="text-[11px] text-slate-400">مبلغ قابل پرداخت</div>
+                <div class="text-lg font-extrabold text-slate-900">${fmtMoney(a.total_amount)}</div>
+              </div>
+            </div>
+
+            ${a.extra_cost > 0 ? `
+              <div class="p-3.5 rounded-2xl border ${a.extra_cost_approved === null ? 'bg-amber-50 border-amber-300' : (a.extra_cost_approved ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200')} flex flex-wrap items-center justify-between gap-3">
+                <div class="text-xs space-y-0.5">
+                  <div class="font-extrabold text-slate-900">درخواست قطعه / هزینه اضافی: ${fmtMoney(a.extra_cost)}</div>
+                  <div class="text-slate-600">${escapeHtml(a.extra_cost_description || '')}</div>
+                </div>
+                ${a.extra_cost_approved === null ? `
+                  <div class="flex gap-2">
+                    <button onclick="decideExtra(${a.appointment_id}, true)" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">تایید هزینه</button>
+                    <button onclick="decideExtra(${a.appointment_id}, false)" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">رد هزینه</button>
+                  </div>
+                ` : `<span class="text-xs font-bold ${a.extra_cost_approved ? 'text-emerald-700' : 'text-rose-700'}">${a.extra_cost_approved ? '✓ تایید شده توسط شما' : '✕ رد شده توسط شما'}</span>`}
+              </div>
+            ` : ''}
+
+            <div class="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100">
+              ${renderStepper(a.status)}
+              <div class="flex flex-wrap gap-2 text-xs">
+                ${a.status === 'READY' && !a.is_paid ? `
+                  <button onclick="openInvoiceModal(${a.appointment_id})" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="receipt" class="w-4 h-4"></i> مشاهده فاکتور و پرداخت
+                  </button>
+                ` : ''}
+                ${a.is_paid ? `
+                  <button onclick="openInvoiceModal(${a.appointment_id})" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center gap-1.5">
+                    <i data-lucide="file-check" class="w-4 h-4"></i> رسید پرداخت
+                  </button>
+                ` : ''}
+                ${['PENDING', 'CONFIRMED'].includes(a.status) ? `
+                  <button onclick="openRescheduleModal(${a.appointment_id}, '${a.appointment_date}', '${a.time_slot}')" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold flex items-center gap-1">
+                    <i data-lucide="calendar-sync" class="w-3.5 h-3.5"></i> جابجایی
+                  </button>
+                  <button onclick="cancelAppt(${a.appointment_id})" class="px-3.5 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold flex items-center gap-1">
+                    <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> لغو نوبت
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('') || `
+        <div class="bg-white rounded-3xl p-12 text-center border border-dashed border-slate-300 space-y-3">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center"><i data-lucide="calendar-x" class="w-7 h-7"></i></div>
+          <div class="font-bold text-slate-700">نوبتی برای نمایش وجود ندارد</div>
+          <button onclick="switchTab('book')" class="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold hover:bg-amber-400">رزرو اولین نوبت</button>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderCustomerBooking() {
+  const defaultDate = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+  if (state.vehicles.length === 0) {
+    return `
+      <div class="bg-white rounded-3xl p-10 text-center border border-slate-200 space-y-4">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center"><i data-lucide="car-front" class="w-8 h-8"></i></div>
+        <h3 class="font-extrabold text-lg">ابتدا خودروی خود را ثبت کنید</h3>
+        <p class="text-xs text-slate-500">برای رزرو نوبت، لازم است حداقل یک خودرو در پروفایل شما ثبت شده باشد.</p>
+        <button onclick="switchTab('vehicles')" class="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">رفتن به بخش خودروهای من</button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="grid lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-5">
+        <div class="grid sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1.5">۱. انتخاب خودرو</label>
+            <select id="b-vehicle" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white focus:border-amber-500 outline-none">
+              ${state.vehicles.map(v => `<option value="${v.vehicle_id}">${escapeHtml(v.model)} — ${escapeHtml(v.plate_number)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1.5">۲. انتخاب سرویس مورد نیاز</label>
+            <select id="b-service" onchange="updateBookingSummary()" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white focus:border-amber-500 outline-none">
+              ${state.services.map(s => `<option value="${s.service_id}">${escapeHtml(s.service_name)} (${fmtMoney(s.price)})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1.5">۳. تاریخ مراجعه</label>
+            <input id="b-date" type="date" value="${defaultDate}" onchange="checkCapacity()" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white focus:border-amber-500 outline-none" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1.5">۴. بازه زمانی (سانس)</label>
+            <select id="b-slot" onchange="checkCapacity()" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white focus:border-amber-500 outline-none">
+              ${TIME_SLOTS.map(s => `<option value="${s}">${s}</option>`).join('')}
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-bold text-slate-700 mb-1.5">۵. انتخاب مکانیک خاص (اختیاری — extend UC03)</label>
+            <select id="b-mech" onchange="checkCapacity()" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white focus:border-amber-500 outline-none">
+              <option value="">تخصیص هوشمند توسط پذیرشگر</option>
+              ${state.mechanics.map(m => `<option value="${m.user_id}">${escapeHtml(m.full_name)} — تخصص: ${escapeHtml(m.specialization || 'عمومی')}</option>`).join('')}
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-bold text-slate-700 mb-1.5">۶. شرح خرابی یا درخواست فنی</label>
+            <textarea id="b-desc" rows="3" placeholder="مثلاً: صدای غیرعادی از جلوبندی در سرعت بالا یا نیاز به تعویض روغن..." class="w-full border border-slate-300 rounded-xl p-3.5 text-sm bg-slate-50 focus:bg-white focus:border-amber-500 outline-none"></textarea>
+          </div>
+        </div>
+
+        <!-- Live Capacity Result Box -->
+        <div id="capacity-box" class="hidden rounded-2xl p-4 border text-xs"></div>
+
+        <div class="flex flex-wrap gap-3 pt-2">
+          <button onclick="checkCapacity()" class="px-5 py-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-bold flex items-center gap-2">
+            <i data-lucide="radar" class="w-4 h-4 text-sky-600"></i> استعلام ظرفیت زنده
+          </button>
+          <button onclick="bookAppointment()" class="flex-1 py-3 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-sm font-extrabold shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2">
+            <i data-lucide="check-circle" class="w-4 h-4"></i> ثبت نهایی نوبت و دریافت کد رهگیری
+          </button>
+        </div>
+      </div>
+
+      <!-- Summary Card -->
+      <div class="bg-slate-900 text-white rounded-3xl p-6 space-y-5 shadow-xl h-fit">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center"><i data-lucide="sparkles" class="w-5 h-5"></i></div>
+          <h3 class="font-extrabold text-base">خلاصه سرویس انتخابی</h3>
+        </div>
+        <div id="booking-summary-box" class="space-y-3 text-xs text-slate-300">
+          ${renderServiceSummaryHtml(state.services[0])}
+        </div>
+        <div class="p-3.5 rounded-2xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300 leading-5">
+          <b class="text-amber-400">کنترل هم‌روندی (NFR-02):</b> هنگام ثبت نوبت، بازه زمانی انتخابی به صورت ایمن قفل می‌شود تا از رزرو هم‌زمان دو مشتری روی یک ظرفیت جلوگیری گردد.
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderServiceSummaryHtml(svc) {
+  if (!svc) return 'سرویسی موجود نیست.';
+  return `
+    <div class="p-3.5 rounded-2xl bg-slate-800/70 space-y-2">
+      <div class="text-white font-bold text-sm">${escapeHtml(svc.service_name)}</div>
+      <p class="text-slate-400 leading-5">${escapeHtml(svc.description || 'شامل بررسی کامل فنی و چک‌لیست استاندارد')}</p>
+    </div>
+    <div class="flex justify-between py-2 border-b border-slate-800">
+      <span class="text-slate-400">مدت زمان استاندارد:</span>
+      <span class="font-bold text-white">${svc.duration_minutes} دقیقه</span>
+    </div>
+    <div class="flex justify-between py-1">
+      <span class="text-slate-400">تعرفه پایه تخمینی:</span>
+      <span class="font-extrabold text-amber-400 text-base">${fmtMoney(svc.price)}</span>
+    </div>
+  `;
+}
+function updateBookingSummary() {
+  const id = Number(document.getElementById('b-service')?.value);
+  const svc = state.services.find(s => s.service_id === id);
+  const box = document.getElementById('booking-summary-box');
+  if (box && svc) box.innerHTML = renderServiceSummaryHtml(svc);
+}
+
+function renderCustomerVehicles() {
+  return `
+    <div class="grid lg:grid-cols-3 gap-6">
+      <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4 h-fit">
+        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><i data-lucide="plus-circle" class="w-5 h-5 text-amber-500"></i> افزودن خودروی جدید</h3>
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">مدل و تیپ خودرو</label>
+            <input id="v-model" placeholder="مثلاً: پژو 207 اتوماتیک" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">شماره پلاک (یکتا در کل سیستم)</label>
+            <input id="v-plate" placeholder="مثلاً: 55ط412-ایران66" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">سال ساخت</label>
+            <input id="v-year" type="number" value="1403" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-amber-500" />
+          </div>
+          <button onclick="addVehicle()" class="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition">ثبت خودرو در گاراژ</button>
+        </div>
+      </div>
+
+      <div class="lg:col-span-2 grid sm:grid-cols-2 gap-4 h-fit">
+        ${state.vehicles.map(v => `
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-4 hover:border-amber-300 transition">
+            <div class="flex items-start justify-between">
+              <div>
+                <div class="font-extrabold text-base text-slate-900">${escapeHtml(v.model)}</div>
+                <div class="text-xs text-slate-500 mt-0.5">سال ساخت: ${v.year}</div>
+              </div>
+              <div class="w-10 h-10 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center"><i data-lucide="car" class="w-5 h-5"></i></div>
+            </div>
+            <div class="flex items-center justify-between pt-3 border-t border-slate-100">
+              ${renderPlate(v.plate_number)}
+              <button onclick="switchTab('book')" class="text-xs font-bold text-amber-600 hover:text-amber-700">رزرو نوبت ←</button>
+            </div>
+          </div>
+        `).join('') || '<div class="sm:col-span-2 bg-white rounded-3xl p-10 text-center text-slate-400 text-sm border border-dashed">هنوز خودرویی ثبت نکرده‌اید.</div>'}
+      </div>
+    </div>
+  `;
+}
+
+// ==================== RECEPTIONIST VIEW ====================
+function renderReceptionistWorkspace(pendingOnly) {
+  const base = pendingOnly ? state.appointments.filter(a => a.status === 'PENDING') : getFilteredAppointments(state.appointments);
+  const availMechs = state.mechanics.filter(m => m.is_available);
+
+  return `
+    ${!pendingOnly ? renderFilterBar() : ''}
+    <div class="space-y-4">
+      ${base.map(a => {
+        const st = STATUS_META[a.status];
+        return `
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm flex flex-wrap items-center justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-extrabold text-base text-slate-900">${escapeHtml(a.tracking_code)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${st.cls}">${st.label}</span>
+              </div>
+              <div class="text-sm font-bold text-slate-800">مشتری: ${escapeHtml(a.customer_name)} <span class="text-slate-400 font-normal">|</span> ${escapeHtml(a.vehicle_label)}</div>
+              <div class="text-xs text-slate-500">سرویس: <b>${escapeHtml(a.service_name)}</b> — تاریخ: ${a.appointment_date} (${a.time_slot})</div>
+              ${a.problem_description ? `<div class="text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100">${escapeHtml(a.problem_description)}</div>` : ''}
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              ${a.status === 'PENDING' ? `
+                <select id="mech-sel-${a.appointment_id}" class="border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 font-medium">
+                  ${availMechs.map(m => `<option value="${m.user_id}">${escapeHtml(m.full_name)} (${escapeHtml(m.specialization || 'عمومی')})</option>`).join('')}
+                </select>
+                <button onclick="confirmAppt(${a.appointment_id})" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5">
+                  <i data-lucide="check" class="w-4 h-4"></i> تایید و تخصیص
+                </button>
+                <button onclick="openRejectModal(${a.appointment_id})" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold">رد نوبت</button>
+              ` : `
+                <div class="text-left">
+                  <div class="text-[11px] text-slate-400">مکانیک مسئول</div>
+                  <div class="font-bold text-slate-800">${escapeHtml(a.mechanic_name || '-')}</div>
+                </div>
+                ${a.status === 'READY' && !a.is_paid ? `<button onclick="openInvoiceModal(${a.appointment_id})" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white font-bold">ثبت تسویه حضوری</button>` : ''}
+              `}
+            </div>
+          </div>
+        `;
+      }).join('') || `
+        <div class="bg-white rounded-3xl p-12 text-center border border-dashed border-slate-300 text-slate-400 text-sm">
+          درخواست جدیدی در این بخش وجود ندارد.
+        </div>
+      `}
+    </div>
+  `;
+}
+
+// ==================== MECHANIC VIEW ====================
+function renderMechanicWorkspace(showCompleted) {
+  const list = state.appointments.filter(a =>
+    showCompleted ? ['READY', 'COMPLETED'].includes(a.status) : ['CONFIRMED', 'IN_PROGRESS'].includes(a.status)
+  );
+
+  return `
+    <div class="grid md:grid-cols-2 gap-4">
+      ${list.map(a => {
+        const st = STATUS_META[a.status];
+        const waitingApproval = a.extra_cost > 0 && a.extra_cost_approved === null;
+        return `
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-base text-slate-900">${escapeHtml(a.tracking_code)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${st.cls}">${st.label}</span>
+              </div>
+              <div class="text-sm font-bold text-slate-800">${escapeHtml(a.vehicle_label)}</div>
+              <div class="text-xs text-slate-500">${escapeHtml(a.service_name)} | ${a.appointment_date} (${a.time_slot})</div>
+              <div class="text-xs bg-slate-50 p-3 rounded-xl border border-slate-100 text-slate-700">
+                <b>اظهارات مشتری:</b> ${escapeHtml(a.problem_description || 'مورد خاصی ثبت نشده است.')}
+              </div>
+              ${a.extra_cost > 0 ? `
+                <div class="text-xs p-3 rounded-xl border ${waitingApproval ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-700'}">
+                  هزینه اضافی: <b>${fmtMoney(a.extra_cost)}</b> (${escapeHtml(a.extra_cost_description || '')})
+                  — <span class="font-bold">${waitingApproval ? 'در انتظار تایید مشتری' : (a.extra_cost_approved ? 'تایید شد' : 'رد شد')}</span>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100 text-xs">
+              ${a.status === 'CONFIRMED' ? `
+                <button onclick="updateStatus(${a.appointment_id}, 'IN_PROGRESS')" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5">
+                  <i data-lucide="play" class="w-4 h-4"></i> شروع عیب‌یابی و تعمیر
+                </button>
+              ` : ''}
+              ${a.status === 'IN_PROGRESS' ? `
+                <button onclick="openExtraModal(${a.appointment_id})" class="flex-1 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold flex items-center justify-center gap-1.5">
+                  <i data-lucide="plus" class="w-4 h-4"></i> ثبت هزینه اضافی
+                </button>
+                <button onclick="updateStatus(${a.appointment_id}, 'READY')" ${waitingApproval ? 'disabled title="ابتدا باید مشتری هزینه اضافی را تایید کند"' : ''} class="flex-1 py-2.5 rounded-xl ${waitingApproval ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} font-bold flex items-center justify-center gap-1.5">
+                  <i data-lucide="check-check" class="w-4 h-4"></i> آماده تحویل (READY)
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('') || `
+        <div class="md:col-span-2 bg-white rounded-3xl p-12 text-center border border-dashed border-slate-300 text-slate-400 text-sm">
+          پرونده‌ای در این بخش ثبت نشده است.
+        </div>
+      `}
+    </div>
+  `;
+}
+
+// ==================== ADMIN VIEWS ====================
+function renderAdminAnalytics() {
+  const rep = state.report || {};
+  return `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div class="text-xs text-slate-500">درآمد کل تسویه‌شده</div>
+        <div class="text-xl font-extrabold text-amber-600 mt-1.5">${fmtMoney(rep.total_revenue)}</div>
+      </div>
+      <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div class="text-xs text-slate-500">کل پرونده‌های نوبت</div>
+        <div class="text-2xl font-extrabold text-slate-900 mt-1.5">${rep.total_appointments || 0}</div>
+      </div>
+      <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div class="text-xs text-slate-500">تکمیل و تحویل‌شده</div>
+        <div class="text-2xl font-extrabold text-emerald-600 mt-1.5">${rep.completed_appointments || 0}</div>
+      </div>
+      <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div class="text-xs text-slate-500">کاربران فعال (مشتری / مکانیک)</div>
+        <div class="text-2xl font-extrabold text-sky-600 mt-1.5">${rep.total_users || 0} <span class="text-xs text-slate-400 font-normal">(${rep.total_customers || 0} / ${rep.total_mechanics || 0})</span></div>
+      </div>
+    </div>
+
+    <div class="grid lg:grid-cols-5 gap-6">
+      <div class="lg:col-span-2 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex flex-col items-center">
+        <h3 class="font-extrabold text-sm text-slate-900 self-start mb-4">توزیع وضعیت نوبت‌ها</h3>
+        <div class="w-60 h-60"><canvas id="statusChart"></canvas></div>
+      </div>
+
+      <div class="lg:col-span-3 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-3">
+        <h3 class="font-extrabold text-sm text-slate-900">آخرین پرونده‌های ثبت‌شده در سیستم</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-right">
+            <thead>
+              <tr class="text-slate-400 border-b border-slate-200">
+                <th class="py-2.5">کد رهگیری</th><th class="py-2.5">مشتری</th><th class="py-2.5">سرویس</th><th class="py-2.5">وضعیت</th><th class="py-2.5">مبلغ</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${state.appointments.slice(0, 8).map(a => {
+                const st = STATUS_META[a.status];
+                return `
+                  <tr>
+                    <td class="py-3 font-bold">${escapeHtml(a.tracking_code)}</td>
+                    <td class="py-3">${escapeHtml(a.customer_name)}</td>
+                    <td class="py-3 text-slate-600">${escapeHtml(a.service_name)}</td>
+                    <td class="py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.cls}">${st.label}</span></td>
+                    <td class="py-3 font-bold">${fmtMoney(a.total_amount)}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function initAdminChart() {
+  const ctx = document.getElementById('statusChart');
+  if (!ctx || !state.report) return;
+  if (state.chartInstance) state.chartInstance.destroy();
+  const bd = state.report.status_breakdown || {};
+  const keys = Object.keys(STATUS_META);
+  state.chartInstance = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: keys.map(k => STATUS_META[k].label),
+      datasets: [{
+        data: keys.map(k => bd[k] || 0),
+        backgroundColor: ['#f59e0b', '#0ea5e9', '#6366f1', '#10b981', '#64748b', '#f43f5e'],
+        borderWidth: 2,
+        borderColor: '#ffffff',
+      }]
+    },
+    options: {
+      cutout: '65%',
+      plugins: { legend: { position: 'bottom', labels: { font: { family: 'Vazirmatn', size: 11 } } } }
+    }
+  });
+}
+
+function renderAdminServices() {
+  return `
+    <div class="flex justify-end">
+      <button onclick="openServiceModal()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-2">
+        <i data-lucide="plus" class="w-4 h-4"></i> تعریف سرویس جدید
+      </button>
+    </div>
+    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+      ${state.services.map(s => `
+        <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="font-extrabold text-sm text-slate-900">${escapeHtml(s.service_name)}</h3>
+              <button onclick='openServiceModal(${JSON.stringify(s).replace(/'/g, "&#39;")})' class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800" title="ویرایش"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+            </div>
+            <p class="text-xs text-slate-500 leading-5">${escapeHtml(s.description || 'بدون توضیحات')}</p>
+          </div>
+          <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
+            <span class="text-slate-500 flex items-center gap-1"><i data-lucide="clock" class="w-3.5 h-3.5"></i> ${s.duration_minutes} دقیقه</span>
+            <span class="font-extrabold text-amber-600 text-sm">${fmtMoney(s.price)}</span>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderAdminUsers() {
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-right">
+          <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
+            <tr>
+              <th class="p-4">شناسه</th><th class="p-4">نام و نام خانوادگی</th><th class="p-4">موبایل</th><th class="p-4">نقش (Subclass)</th><th class="p-4">تخصص / شیفت / آدرس</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${state.users.map(u => `
+              <tr class="hover:bg-slate-50/70">
+                <td class="p-4 font-bold text-slate-400">#${u.user_id}</td>
+                <td class="p-4 font-bold text-slate-900">${escapeHtml(u.full_name)}</td>
+                <td class="p-4 font-mono">${escapeHtml(u.mobile)}</td>
+                <td class="p-4"><span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">${ROLE_LABELS[u.role] || u.role}</span></td>
+                <td class="p-4 text-slate-600">${escapeHtml(u.specialization || u.shift_or_access || u.address || '—')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminSms() {
+  return `
+    <div class="space-y-3">
+      ${state.notifications.map(n => `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-start justify-between gap-3 text-xs">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-slate-900 font-mono">${escapeHtml(n.recipient)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${n.status === 'SENT' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${n.status}</span>
+            </div>
+            <p class="text-slate-700 leading-5">${escapeHtml(n.message)}</p>
+          </div>
+          <div class="text-[11px] text-slate-400">${fmtDateTime(n.sent_at)}</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+// ==================== ACTIONS ====================
+async function addVehicle() {
+  const model = document.getElementById('v-model').value.trim();
+  const plate_number = document.getElementById('v-plate').value.trim();
+  const year = Number(document.getElementById('v-year').value);
+  if (!model || !plate_number) return showToast('مدل و شماره پلاک خودرو الزامی است.', 'error');
+  try {
+    await apiFetch('/api/vehicles', { method: 'POST', body: JSON.stringify({ model, plate_number, year }) });
+    showToast('خودرو با موفقیت به گاراژ شما اضافه شد.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function checkCapacity() {
+  const box = document.getElementById('capacity-box');
+  if (!box) return;
+  const appointment_date = document.getElementById('b-date').value;
+  const time_slot = document.getElementById('b-slot').value;
+  const mechVal = document.getElementById('b-mech').value;
+  try {
+    const res = await apiFetch('/api/appointments/check-capacity', {
+      method: 'POST',
+      body: JSON.stringify({ appointment_date, time_slot, mechanic_id: mechVal ? Number(mechVal) : null }),
+    });
+    box.classList.remove('hidden');
+    if (res.available) {
+      box.className = 'rounded-2xl p-4 border bg-emerald-50 border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2';
+      box.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i> ظرفیت این سانس آزاد است (ظرفیت باقی‌مانده: ${res.remaining_capacity} نوبت)`;
+    } else {
+      box.className = 'rounded-2xl p-4 border bg-rose-50 border-rose-200 text-rose-800 text-xs space-y-2';
+      box.innerHTML = `
+        <div class="font-bold flex items-center gap-2"><i data-lucide="alert-triangle" class="w-4 h-4"></i> ظرفیت این بازه تکمیل شده است!</div>
+        ${res.suggested_slots?.length ? `
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span>سانس‌های آزاد پیشنهادی:</span>
+            ${res.suggested_slots.map(sl => `<button onclick="selectSuggestedSlot('${sl}')" class="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-800 font-bold hover:bg-rose-100">${sl}</button>`).join('')}
+          </div>
+        ` : '<div>متأسفانه در این تاریخ سانس آزادی باقی نمانده است.</div>'}
+      `;
+    }
+    lucide.createIcons({ nodes: [box] });
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+function selectSuggestedSlot(slot) {
+  document.getElementById('b-slot').value = slot;
+  checkCapacity();
+}
+
+async function bookAppointment() {
+  const mechVal = document.getElementById('b-mech').value;
+  try {
+    const res = await apiFetch('/api/appointments', {
+      method: 'POST',
+      body: JSON.stringify({
+        vehicle_id: Number(document.getElementById('b-vehicle').value),
+        service_id: Number(document.getElementById('b-service').value),
+        appointment_date: document.getElementById('b-date').value,
+        time_slot: document.getElementById('b-slot').value,
+        problem_description: document.getElementById('b-desc').value.trim() || null,
+        mechanic_id: mechVal ? Number(mechVal) : null,
+      }),
+    });
+    showToast(`نوبت با کد رهگیری ${res.tracking_code} با موفقیت ثبت شد.`);
+    state.activeTab = 'overview';
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function cancelAppt(id) {
+  try {
+    const res = await apiFetch(`/api/appointments/${id}/cancel`, { method: 'POST' });
+    showToast(res.warning || 'نوبت با موفقیت لغو و ظرفیت آزاد شد.', res.warning ? 'warning' : 'success');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+function openRescheduleModal(id, curDate, curSlot) {
+  document.getElementById('resched-id').value = id;
+  document.getElementById('resched-date').value = curDate;
+  document.getElementById('resched-slot').value = curSlot;
+  openModal('reschedule-modal');
+}
+async function submitReschedule() {
+  const id = document.getElementById('resched-id').value;
+  const new_date = document.getElementById('resched-date').value;
+  const new_time_slot = document.getElementById('resched-slot').value;
+  try {
+    await apiFetch(`/api/appointments/${id}/reschedule`, { method: 'PATCH', body: JSON.stringify({ new_date, new_time_slot }) });
+    closeModal('reschedule-modal');
+    showToast('زمان نوبت با موفقیت جابجا شد.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function confirmAppt(id) {
+  const mechId = Number(document.getElementById(`mech-sel-${id}`).value);
+  try {
+    await apiFetch(`/api/appointments/${id}/confirm`, { method: 'POST', body: JSON.stringify({ mechanic_id: mechId }) });
+    showToast('نوبت تایید و مکانیک متخصص تخصیص یافت.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+function openRejectModal(id) {
+  document.getElementById('reject-id').value = id;
+  document.getElementById('reject-reason').value = '';
+  openModal('reject-modal');
+}
+async function submitReject() {
+  const id = document.getElementById('reject-id').value;
+  const reason = document.getElementById('reject-reason').value.trim();
+  const suggested_time_slot = document.getElementById('reject-suggested').value || null;
+  if (reason.length < 3) return showToast('لطفاً علت رد نوبت را وارد کنید.', 'error');
+  try {
+    await apiFetch(`/api/appointments/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason, suggested_time_slot }) });
+    closeModal('reject-modal');
+    showToast('نوبت رد شد و پیامک اطلاع‌رسانی ارسال گردید.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function updateStatus(id, status) {
+  try {
+    await apiFetch(`/api/appointments/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    showToast(`وضعیت پرونده به ${STATUS_META[status].label} تغییر یافت.`);
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+function openExtraModal(id) {
+  document.getElementById('extra-id').value = id;
+  document.getElementById('extra-amount').value = '';
+  document.getElementById('extra-desc').value = '';
+  openModal('extra-modal');
+}
+async function submitExtraCost() {
+  const id = document.getElementById('extra-id').value;
+  const extra_cost = Number(document.getElementById('extra-amount').value);
+  const description = document.getElementById('extra-desc').value.trim();
+  if (!extra_cost || extra_cost <= 0 || description.length < 3) return showToast('مبلغ و شرح معتبر وارد کنید.', 'error');
+  try {
+    await apiFetch(`/api/appointments/${id}/extra-cost`, { method: 'POST', body: JSON.stringify({ extra_cost, description }) });
+    closeModal('extra-modal');
+    showToast('درخواست هزینه اضافی برای مشتری ارسال شد.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function decideExtra(id, approved) {
+  try {
+    await apiFetch(`/api/appointments/${id}/extra-cost/decision`, { method: 'POST', body: JSON.stringify({ approved }) });
+    showToast(approved ? 'هزینه اضافی تایید شد.' : 'هزینه اضافی رد شد.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+function openInvoiceModal(id) {
+  const a = state.appointments.find(x => x.appointment_id === id);
+  if (!a) return;
+  document.getElementById('inv-tracking').textContent = `کد رهگیری: ${a.tracking_code} | خودرو: ${a.vehicle_label}`;
+  document.getElementById('inv-body').innerHTML = `
+    <div class="bg-slate-50 rounded-2xl p-4 space-y-2.5 border border-slate-200 text-xs">
+      <div class="flex justify-between"><span>سرویس پایه (${escapeHtml(a.service_name)}):</span><b>${fmtMoney(a.service_price)}</b></div>
+      <div class="flex justify-between">
+        <span>هزینه قطعه / مازاد ${a.extra_cost_approved ? '(تاییدشده)' : '(اعمال‌نشده)'}:</span>
+        <b>${fmtMoney(a.extra_cost_approved ? a.extra_cost : 0)}</b>
+      </div>
+      <div class="flex justify-between pt-2.5 border-t border-slate-200 text-base font-extrabold text-slate-900">
+        <span>جمع کل قابل پرداخت:</span>
+        <span class="text-emerald-600">${fmtMoney(a.total_amount)}</span>
+      </div>
+    </div>
+  `;
+  const act = document.getElementById('inv-actions');
+  if (a.is_paid) {
+    act.innerHTML = `<div class="col-span-2 text-center py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-xs">✓ این صورتحساب با موفقیت تسویه و خودرو تحویل داده شده است.</div>`;
+  } else {
+    act.innerHTML = `
+      <button onclick="payInvoice(${a.appointment_id}, 'ONLINE')" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+        <i data-lucide="credit-card" class="w-4 h-4"></i> پرداخت آنلاین
+      </button>
+      <button onclick="payInvoice(${a.appointment_id}, 'IN_PERSON')" class="py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+        <i data-lucide="banknote" class="w-4 h-4"></i> پرداخت حضوری
+      </button>
+    `;
+  }
+  openModal('invoice-modal');
+}
+
+async function payInvoice(id, method) {
+  try {
+    await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ appointment_id: id, method }) });
+    closeModal('invoice-modal');
+    showToast('پرداخت با موفقیت انجام شد و پرونده به COMPLETED تغییر یافت.');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+function openServiceModal(svc = null) {
+  document.getElementById('svc-modal-title').textContent = svc ? 'ویرایش سرویس' : 'تعریف سرویس جدید';
+  document.getElementById('svc-edit-id').value = svc ? svc.service_id : '';
+  document.getElementById('svc-name').value = svc ? svc.service_name : '';
+  document.getElementById('svc-dur').value = svc ? svc.duration_minutes : 60;
+  document.getElementById('svc-price').value = svc ? svc.price : 1000000;
+  document.getElementById('svc-desc').value = svc ? (svc.description || '') : '';
+  openModal('service-modal');
+}
+
+async function submitService() {
+  const id = document.getElementById('svc-edit-id').value;
+  const payload = {
+    service_name: document.getElementById('svc-name').value.trim(),
+    duration_minutes: Number(document.getElementById('svc-dur').value),
+    price: Number(document.getElementById('svc-price').value),
+    description: document.getElementById('svc-desc').value.trim() || null,
+  };
+  if (!payload.service_name) return showToast('عنوان سرویس الزامی است.', 'error');
+  try {
+    if (id) {
+      await apiFetch(`/api/admin/services/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      showToast('سرویس با موفقیت ویرایش شد.');
+    } else {
+      await apiFetch('/api/admin/services', { method: 'POST', body: JSON.stringify(payload) });
+      showToast('سرویس جدید اضافه شد.');
+    }
+    closeModal('service-modal');
+    await refreshAll();
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+// Start App
+refreshAll();
+</script>
+</body>
+</html>

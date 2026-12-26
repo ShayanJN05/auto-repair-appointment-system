@@ -1,0 +1,25 @@
+from datetime import datetime
+from decimal import Decimal
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.database import Base
+from backend.models.enums import PaymentMethod
+
+
+class Payment(Base):
+    """Maps to `payments` table (Section 6-5). 1-to-1 with Appointment."""
+    __tablename__ = "payments"
+
+    payment_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    appointment_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("appointments.appointment_id", ondelete="RESTRICT", onupdate="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    payment_date: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+    method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod), nullable=False)
+
+    appointment = relationship("Appointment", back_populates="payment")
