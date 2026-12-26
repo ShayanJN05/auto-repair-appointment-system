@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, time
 from sqlalchemy.orm import Session, joinedload
 from backend.models.appointment import Appointment
 from backend.models.enums import AppointmentStatus
@@ -47,19 +47,28 @@ class AppointmentRepository:
             .all()
         )
 
-    def count_active_in_slot(
+    def count_overlapping_active(
         self,
         appointment_date: date,
-        time_slot: str,
+        start_time: time,
+        end_time: time,
         mechanic_id: int | None = None,
+        exclude_appointment_id: int | None = None,
     ) -> int:
+        """
+        Counts active appointments overlapping [start_time, end_time) on appointment_date.
+        Overlap condition: existing.start_time < end_time AND existing.end_time > start_time.
+        """
         q = self.db.query(Appointment).filter(
             Appointment.appointment_date == appointment_date,
-            Appointment.time_slot == time_slot,
             Appointment.status.in_(ACTIVE_STATUSES),
+            Appointment.start_time < end_time,
+            Appointment.end_time > start_time,
         )
         if mechanic_id is not None:
             q = q.filter(Appointment.mechanic_id == mechanic_id)
+        if exclude_appointment_id is not None:
+            q = q.filter(Appointment.appointment_id != exclude_appointment_id)
         return q.count()
 
     def add(self, appointment: Appointment) -> Appointment:

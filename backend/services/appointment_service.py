@@ -14,7 +14,7 @@ from backend.repositories.appointment_repo import AppointmentRepository
 from backend.repositories.service_repo import ServiceRepository
 from backend.repositories.user_repo import UserRepository
 from backend.repositories.vehicle_repo import VehicleRepository
-from backend.schemas.dto import AppointmentOut, CapacityResponse
+from backend.schemas.dto import AppointmentOut, CapacityResponse, parse_and_normalize_time_slot
 
 STANDARD_TIME_SLOTS = [
     "08:00-10:00",
@@ -27,16 +27,16 @@ STANDARD_TIME_SLOTS = [
 
 class SlotLockManager:
     """
-    Concurrency Control (NFR-02): Per-slot lock preventing Race Conditions
-    when multiple customers book the same (date, time_slot) simultaneously.
+    Concurrency Control (NFR-02): Per-date lock preventing Race Conditions
+    even across overlapping time slots (e.g. 08:00-10:00 vs 09:00-11:00).
     """
 
     def __init__(self):
         self._guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
 
-    def get_lock(self, appointment_date: date, time_slot: str) -> threading.Lock:
-        key = f"{appointment_date.isoformat()}::{time_slot}"
+    def get_date_lock(self, appointment_date: date) -> threading.Lock:
+        key = appointment_date.isoformat()
         with self._guard:
             if key not in self._locks:
                 self._locks[key] = threading.Lock()
@@ -56,13 +56,16 @@ def to_appointment_out(ap: Appointment) -> AppointmentOut:
         vehicle_label=f"{ap.vehicle.model} ({ap.vehicle.plate_number})" if ap.vehicle else None,
         service_id=ap.service_id,
         service_name=ap.service.service_name if ap.service else None,
-        service_price=ap.service.price if ap.service else None,
+        service_price=ap.service_price_snapshot,
         mechanic_id=ap.mechanic_id,
         mechanic_name=ap.mechanic.full_name if ap.mechanic else None,
         appointment_date=ap.appointment_date,
         time_slot=ap.time_slot,
+        start_time=ap.start_time,
+        end_time=ap.end_time,
         status=ap.status,
         problem_description=ap.problem_description,
+        rejection_reason=ap.rejection_reason,
         extra_cost=ap.extra_cost or Decimal("0.00"),
         extra_cost_description=ap.extra_cost_description,
         extra_cost_approved=ap.extra_cost_approved,
@@ -95,27 +98,45 @@ class AppointmentService:
         appointment_date: date,
         time_slot: str,
         mechanic_id: int | None = None,
+        exclude_appointment_id: int | None = None,
     ) -> CapacityResponse:
+        normalized_slot, start_t, end_t = parse_and_normalize_time_slot(time_slot)
+
+        shop_taken = self.appt_repo.count_overlapping_active(
+            appointment_date, start_t, end_t, exclude_appointment_id=exclude_appointment_id
+        )
+        shop_remaining = max(0, settings.SHOP_CAPACITY_PER_SLOT - shop_taken)
+
         if mechanic_id is not None:
             mech = self.user_repo.get_by_id(mechanic_id)
             if not mech or mech.role != UserRole.MECHANIC:
                 raise HTTPException(status_code=404, detail="مکانیک انتخاب‌شده یافت نشد.")
-            taken = self.appt_repo.count_active_in_slot(appointment_date, time_slot, mechanic_id=mechanic_id)
-            cap = 1 if mech.is_available else 0
-            remaining = max(0, cap - taken)
+            mech_taken = self.appt_repo.count_overlapping_active(
+                appointment_date, start_t, end_t, mechanic_id=mechanic_id, exclude_appointment_id=exclude_appointment_id
+            )
+            mech_remaining = max(0, (1 if mech.is_available else 0) - mech_taken)
+            remaining = min(shop_remaining, mech_remaining)
         else:
-            taken = self.appt_repo.count_active_in_slot(appointment_date, time_slot)
-            remaining = max(0, settings.SHOP_CAPACITY_PER_SLOT - taken)
+            remaining = shop_remaining
 
         suggested = []
         if remaining == 0:
             for slot in STANDARD_TIME_SLOTS:
-                if slot == time_slot:
+                if slot == normalized_slot:
                     continue
-                cnt = self.appt_repo.count_active_in_slot(appointment_date, slot, mechanic_id=mechanic_id)
-                limit = 1 if mechanic_id is not None else settings.SHOP_CAPACITY_PER_SLOT
-                if cnt < limit:
-                    suggested.append(slot)
+                _, s_t, e_t = parse_and_normalize_time_slot(slot)
+                s_taken = self.appt_repo.count_overlapping_active(
+                    appointment_date, s_t, e_t, exclude_appointment_id=exclude_appointment_id
+                )
+                if s_taken >= settings.SHOP_CAPACITY_PER_SLOT:
+                    continue
+                if mechanic_id is not None:
+                    m_taken = self.appt_repo.count_overlapping_active(
+                        appointment_date, s_t, e_t, mechanic_id=mechanic_id, exclude_appointment_id=exclude_appointment_id
+                    )
+                    if m_taken >= 1:
+                        continue
+                suggested.append(slot)
 
         return CapacityResponse(available=remaining > 0, remaining_capacity=remaining, suggested_slots=suggested)
 
@@ -130,6 +151,8 @@ class AppointmentService:
         mechanic_id: int | None = None,
         bg: BackgroundTasks | None = None,
     ) -> Appointment:
+        normalized_slot, start_t, end_t = parse_and_normalize_time_slot(time_slot)
+
         vehicle = self.vehicle_repo.get_by_id(vehicle_id)
         if not vehicle or vehicle.owner_id != customer.user_id:
             raise HTTPException(status_code=404, detail="خودروی انتخاب‌شده متعلق به شما نیست یا یافت نشد.")
@@ -138,15 +161,15 @@ class AppointmentService:
         if not service:
             raise HTTPException(status_code=404, detail="سرویس درخواستی یافت نشد.")
 
-        # Acquire per-slot lock (NFR-02 Concurrency Control)
-        lock = slot_lock_manager.get_lock(appointment_date, time_slot)
+        # Acquire per-date lock (NFR-02 Concurrency Control across overlapping intervals)
+        lock = slot_lock_manager.get_date_lock(appointment_date)
         with lock:
-            cap = self.check_capacity(appointment_date, time_slot, mechanic_id=mechanic_id)
+            cap = self.check_capacity(appointment_date, normalized_slot, mechanic_id=mechanic_id)
             if not cap.available:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail={
-                        "message": "ظرفیت بازه زمانی انتخابی تکمیل شده است.",
+                        "message": "ظرفیت بازه زمانی انتخابی (یا هم‌پوشانی آن) تکمیل شده است.",
                         "suggested_slots": cap.suggested_slots,
                     },
                 )
@@ -159,7 +182,10 @@ class AppointmentService:
                 service_id=service.service_id,
                 mechanic_id=mechanic_id,
                 appointment_date=appointment_date,
-                time_slot=time_slot,
+                time_slot=normalized_slot,
+                start_time=start_t,
+                end_time=end_t,
+                service_price_snapshot=Decimal(service.price),
                 status=AppointmentStatus.PENDING,
                 problem_description=problem_description,
             )
@@ -195,11 +221,7 @@ class AppointmentService:
 
         # FR-04: Warn if cancelling less than 24 hours before appointment
         warning = None
-        try:
-            start_hour = int(ap.time_slot.split("-")[0].split(":")[0])
-        except (ValueError, IndexError):
-            start_hour = 9
-        appt_dt = datetime(ap.appointment_date.year, ap.appointment_date.month, ap.appointment_date.day, start_hour, 0)
+        appt_dt = datetime.combine(ap.appointment_date, ap.start_time)
         if appt_dt - datetime.utcnow() < timedelta(hours=24):
             warning = "هشدار: این نوبت در فاصله کمتر از ۲۴ ساعت مانده به زمان مراجعه لغو شد."
 
@@ -222,6 +244,7 @@ class AppointmentService:
         current_user: User,
         bg: BackgroundTasks | None = None,
     ) -> Appointment:
+        normalized_slot, start_t, end_t = parse_and_normalize_time_slot(new_time_slot)
         ap = self.appt_repo.get_by_id(appointment_id)
         if not ap:
             raise HTTPException(status_code=404, detail="نوبت یافت نشد.")
@@ -230,20 +253,24 @@ class AppointmentService:
         if ap.status not in (AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED):
             raise HTTPException(status_code=400, detail="امکان جابجایی نوبت در این وضعیت وجود ندارد.")
 
-        lock = slot_lock_manager.get_lock(new_date, new_time_slot)
+        lock = slot_lock_manager.get_date_lock(new_date)
         with lock:
-            cap = self.check_capacity(new_date, new_time_slot, mechanic_id=ap.mechanic_id)
+            cap = self.check_capacity(
+                new_date, normalized_slot, mechanic_id=ap.mechanic_id, exclude_appointment_id=ap.appointment_id
+            )
             if not cap.available:
-                raise HTTPException(status_code=409, detail="بازه زمانی جدید ظرفیت خالی ندارد.")
+                raise HTTPException(status_code=409, detail="بازه زمانی جدید ظرفیت خالی ندارد یا با نوبت دیگری هم‌پوشانی دارد.")
             ap.appointment_date = new_date
-            ap.time_slot = new_time_slot
+            ap.time_slot = normalized_slot
+            ap.start_time = start_t
+            ap.end_time = end_t
             ap = self.appt_repo.save(ap)
 
         self._enqueue_sms(
             bg,
             ap.appointment_id,
             ap.customer.mobile,
-            f"زمان نوبت {ap.tracking_code} به تاریخ {new_date} سانس {new_time_slot} تغییر یافت.",
+            f"زمان نوبت {ap.tracking_code} به تاریخ {new_date} سانس {normalized_slot} تغییر یافت.",
         )
         return ap
 
@@ -265,9 +292,25 @@ class AppointmentService:
         if not mech.check_availability():
             raise HTTPException(status_code=400, detail="مکانیک انتخاب‌شده در حال حاضر آزاد نیست.")
 
-        ap.mechanic_id = mech.user_id
-        ap.status = AppointmentStatus.CONFIRMED
-        ap = self.appt_repo.save(ap)
+        # Check mechanic overlap conflict atomically under per-date lock
+        lock = slot_lock_manager.get_date_lock(ap.appointment_date)
+        with lock:
+            conflict = self.appt_repo.count_overlapping_active(
+                ap.appointment_date,
+                ap.start_time,
+                ap.end_time,
+                mechanic_id=mech.user_id,
+                exclude_appointment_id=ap.appointment_id,
+            )
+            if conflict > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="این مکانیک در بازه زمانی هم‌پوشان، نوبت فعال دیگری دارد.",
+                )
+
+            ap.mechanic_id = mech.user_id
+            ap.status = AppointmentStatus.CONFIRMED
+            ap = self.appt_repo.save(ap)
 
         self._enqueue_sms(
             bg,
@@ -296,10 +339,12 @@ class AppointmentService:
         if ap.status != AppointmentStatus.PENDING:
             raise HTTPException(status_code=400, detail="فقط نوبت‌های PENDING قابل رد شدن هستند.")
 
-        note = f"دلیل رد: {reason}"
+        note = reason.strip()
         if suggested_time_slot:
             note += f" | زمان پیشنهادی: {suggested_time_slot}"
-        ap.problem_description = note
+
+        # Preserve customer's original problem_description; store rejection reason separately
+        ap.rejection_reason = note
         ap.status = AppointmentStatus.CANCELLED
         ap = self.appt_repo.save(ap)
 
@@ -307,7 +352,7 @@ class AppointmentService:
             bg,
             ap.appointment_id,
             ap.customer.mobile,
-            f"نوبت {ap.tracking_code} رد شد. {note}",
+            f"نوبت {ap.tracking_code} رد شد. علت: {note}",
         )
         return ap
 
@@ -391,8 +436,15 @@ class AppointmentService:
         ap = self.appt_repo.get_by_id(appointment_id)
         if not ap or ap.customer_id != customer.user_id:
             raise HTTPException(status_code=404, detail="نوبت یافت نشد.")
+        if ap.status != AppointmentStatus.IN_PROGRESS:
+            raise HTTPException(
+                status_code=400,
+                detail="تصمیم‌گیری درباره هزینه اضافی فقط در وضعیت IN_PROGRESS مجاز است.",
+            )
         if ap.extra_cost <= 0:
             raise HTTPException(status_code=400, detail="هزینه اضافی برای این نوبت ثبت نشده است.")
+        if ap.extra_cost_approved is not None:
+            raise HTTPException(status_code=400, detail="وضعیت این هزینه اضافی قبلاً ثبت شده است.")
 
         ap.extra_cost_approved = approved
         ap = self.appt_repo.save(ap)

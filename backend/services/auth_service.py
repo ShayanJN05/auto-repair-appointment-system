@@ -9,20 +9,19 @@ from backend.services.security import create_access_token, hash_password, otp_ma
 
 
 class AuthService:
-    """Implements FR-01 / UC01: Mobile OTP Registration & Login."""
+    """Implements FR-01 / UC01: Mobile OTP Registration & Login with anti-enumeration & env guards."""
 
     def __init__(self, db: Session):
         self.repo = UserRepository(db)
 
     def request_otp(self, mobile: str) -> dict:
-        existing = self.repo.get_by_mobile(mobile)
         code = otp_manager.generate(mobile)
-        resp = {
+        # Uniform response prevents account enumeration (no `is_registered` leak)
+        resp: dict = {
             "mobile": mobile,
-            "is_registered": existing is not None,
-            "message": "کد تایید پیامکی ارسال شد." if existing else "کاربر جدید: کد تایید جهت ثبت‌نام ارسال شد.",
+            "message": "در صورت معتبر بودن شماره، کد تایید پیامکی ارسال شد.",
         }
-        if settings.APP_ENV != "production":
+        if not settings.is_production and settings.EXPOSE_OTP_DEBUG_CODE:
             resp["otp_debug_code"] = code
         return resp
 
@@ -46,7 +45,7 @@ class AuthService:
                     detail="برای ثبت‌نام اولیه، وارد کردن نام و نام خانوادگی الزامی است.",
                 )
             user = Customer(
-                full_name=full_name,
+                full_name=full_name.strip(),
                 mobile=mobile,
                 password_hash=hash_password(otp_code),
                 address=address,
@@ -57,6 +56,11 @@ class AuthService:
         return token, user
 
     def demo_login(self, role: UserRole) -> tuple[str, User]:
+        if settings.is_production or not settings.ALLOW_DEMO_LOGIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ورود نمایشی در محیط عملیاتی غیرفعال است.",
+            )
         user = self.repo.get_first_by_role(role)
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="کاربر نمونه برای این نقش یافت نشد.")

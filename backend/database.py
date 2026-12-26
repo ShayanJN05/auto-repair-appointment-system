@@ -1,4 +1,5 @@
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 
@@ -94,23 +95,26 @@ def seed_initial_data(db: Session) -> None:
     s1 = Service(
         service_name="سرویس دوره‌ای و تعویض روغن",
         duration_minutes=60,
-        price=850000.00,
+        price=Decimal("850000.00"),
         description="تعویض روغن موتور، فیلتر روغن، فیلتر هوا و بازدید سیالات",
     )
     s2 = Service(
         service_name="تعمیر و عیب‌یابی تخصصی موتور",
         duration_minutes=180,
-        price=3500000.00,
+        price=Decimal("3500000.00"),
         description="بررسی کامل سیستم احتراق، دیاگ تخصصی و تنظیم موتور",
     )
     s3 = Service(
         service_name="تعمیر جلوبندی و سیستم تعلیق",
         duration_minutes=120,
-        price=2200000.00,
+        price=Decimal("2200000.00"),
         description="بازدید و تعویض قطعات جلوبندی، کمک‌فنرها و تنظیم فرمان",
     )
     db.add_all([s1, s2, s3])
     db.flush()
+
+    d1 = date.today() + timedelta(days=2)
+    d2 = date.today() + timedelta(days=3)
 
     ap1 = Appointment(
         tracking_code="TRK-1405-101",
@@ -118,8 +122,11 @@ def seed_initial_data(db: Session) -> None:
         vehicle_id=v1.vehicle_id,
         service_id=s2.service_id,
         mechanic_id=m1.user_id,
-        appointment_date=date(2026, 12, 29),
+        appointment_date=d1,
         time_slot="09:00-11:00",
+        start_time=time(9, 0),
+        end_time=time(11, 0),
+        service_price_snapshot=s2.price,
         status=AppointmentStatus.CONFIRMED,
         problem_description="صدای غیرعادی از قسمت موتور در دورهای بالا",
     )
@@ -129,8 +136,11 @@ def seed_initial_data(db: Session) -> None:
         vehicle_id=v2.vehicle_id,
         service_id=s1.service_id,
         mechanic_id=None,
-        appointment_date=date(2026, 12, 30),
+        appointment_date=d2,
         time_slot="11:00-12:00",
+        start_time=time(11, 0),
+        end_time=time(12, 0),
+        service_price_snapshot=s1.price,
         status=AppointmentStatus.PENDING,
         problem_description="سرویس دوره‌ای ۱۰ هزار کیلومتر",
     )
@@ -141,14 +151,14 @@ def seed_initial_data(db: Session) -> None:
         appointment_id=ap1.appointment_id,
         recipient="09121111111",
         message="مشتری گرامی، نوبت شما با کد رهگیری TRK-1405-101 تایید و به مکانیک متخصص تخصیص یافت.",
-        sent_at=datetime(2026, 12, 25, 10, 15, 0),
+        sent_at=datetime.utcnow(),
         status=NotificationStatus.SENT,
     )
     n2 = Notification(
         appointment_id=ap2.appointment_id,
         recipient="09125555555",
         message="درخواست نوبت شما با کد رهگیری TRK-1405-102 ثبت شد و در انتظار بررسی پذیرشگر است.",
-        sent_at=datetime(2026, 12, 25, 11, 0, 0),
+        sent_at=datetime.utcnow(),
         status=NotificationStatus.SENT,
     )
     db.add_all([n1, n2])

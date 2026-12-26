@@ -1,21 +1,67 @@
-from datetime import date, datetime
+import re
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Optional, List
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 from backend.models.enums import AppointmentStatus, NotificationStatus, PaymentMethod, UserRole
+
+MOBILE_REGEX = re.compile(r"^09\d{9}$")
+OTP_REGEX = re.compile(r"^\d{6}$")
+TIME_SLOT_REGEX = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
+
+
+def parse_and_normalize_time_slot(raw: str) -> tuple[str, time, time]:
+    cleaned = re.sub(r"\s+", "", raw or "")
+    match = TIME_SLOT_REGEX.match(cleaned)
+    if not match:
+        raise ValueError("فرمت بازه زمانی نامعتبر است. فرمت صحیح: HH:MM-HH:MM (مثلاً 09:00-11:00)")
+    h1, m1, h2, m2 = map(int, match.groups())
+    try:
+        start_t = time(h1, m1)
+        end_t = time(h2, m2)
+    except ValueError as exc:
+        raise ValueError("ساعت یا دقیقه واردشده در بازه زمانی نامعتبر است.") from exc
+    if end_t <= start_t:
+        raise ValueError("ساعت پایان بازه زمانی باید بعد از ساعت شروع باشد.")
+    normalized = f"{start_t.strftime('%H:%M')}-{end_t.strftime('%H:%M')}"
+    return normalized, start_t, end_t
 
 
 # --- Auth ---
 class OTPRequest(BaseModel):
-    mobile: str = Field(..., min_length=10, max_length=15, examples=["09121111111"])
+    mobile: str = Field(..., examples=["09121111111"])
+
+    @field_validator("mobile")
+    @classmethod
+    def validate_mobile(cls, v: str) -> str:
+        v = v.strip()
+        if not MOBILE_REGEX.match(v):
+            raise ValueError("شماره موبایل باید ۱۱ رقم و با 09 شروع شود (مثلاً 09121111111).")
+        return v
 
 
 class OTPVerifyRequest(BaseModel):
-    mobile: str = Field(..., min_length=10, max_length=15)
-    otp_code: str = Field(..., min_length=4, max_length=6)
-    full_name: Optional[str] = Field(None, max_length=100)
-    address: Optional[str] = None
+    mobile: str
+    otp_code: str
+    full_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    address: Optional[str] = Field(None, max_length=300)
+
+    @field_validator("mobile")
+    @classmethod
+    def validate_mobile(cls, v: str) -> str:
+        v = v.strip()
+        if not MOBILE_REGEX.match(v):
+            raise ValueError("شماره موبایل نامعتبر است.")
+        return v
+
+    @field_validator("otp_code")
+    @classmethod
+    def validate_otp(cls, v: str) -> str:
+        v = v.strip()
+        if not OTP_REGEX.match(v):
+            raise ValueError("کد تایید باید دقیقاً ۶ رقم عددی باشد.")
+        return v
 
 
 class DemoLoginRequest(BaseModel):
@@ -89,6 +135,19 @@ class CapacityQuery(BaseModel):
     time_slot: str
     mechanic_id: Optional[int] = None
 
+    @field_validator("appointment_date")
+    @classmethod
+    def validate_not_past(cls, v: date) -> date:
+        if v < date.today():
+            raise ValueError("تاریخ مراجعه نمی‌تواند در گذشته باشد.")
+        return v
+
+    @field_validator("time_slot")
+    @classmethod
+    def validate_slot(cls, v: str) -> str:
+        normalized, _, _ = parse_and_normalize_time_slot(v)
+        return normalized
+
 
 class CapacityResponse(BaseModel):
     available: bool
@@ -101,8 +160,21 @@ class AppointmentCreate(BaseModel):
     service_id: int
     appointment_date: date
     time_slot: str = Field(..., examples=["09:00-11:00"])
-    problem_description: Optional[str] = None
+    problem_description: Optional[str] = Field(None, max_length=1000)
     mechanic_id: Optional[int] = None
+
+    @field_validator("appointment_date")
+    @classmethod
+    def validate_not_past(cls, v: date) -> date:
+        if v < date.today():
+            raise ValueError("تاریخ رزرو نوبت نمی‌تواند در گذشته باشد.")
+        return v
+
+    @field_validator("time_slot")
+    @classmethod
+    def validate_slot(cls, v: str) -> str:
+        normalized, _, _ = parse_and_normalize_time_slot(v)
+        return normalized
 
 
 class AppointmentConfirmAssign(BaseModel):
@@ -110,13 +182,34 @@ class AppointmentConfirmAssign(BaseModel):
 
 
 class AppointmentReject(BaseModel):
-    reason: str = Field(..., min_length=3)
+    reason: str = Field(..., min_length=3, max_length=500)
     suggested_time_slot: Optional[str] = None
+
+    @field_validator("suggested_time_slot")
+    @classmethod
+    def validate_suggested(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            return None
+        normalized, _, _ = parse_and_normalize_time_slot(v)
+        return normalized
 
 
 class AppointmentReschedule(BaseModel):
     new_date: date
     new_time_slot: str
+
+    @field_validator("new_date")
+    @classmethod
+    def validate_not_past(cls, v: date) -> date:
+        if v < date.today():
+            raise ValueError("تاریخ جدید نوبت نمی‌تواند در گذشته باشد.")
+        return v
+
+    @field_validator("new_time_slot")
+    @classmethod
+    def validate_slot(cls, v: str) -> str:
+        normalized, _, _ = parse_and_normalize_time_slot(v)
+        return normalized
 
 
 class RepairStatusUpdate(BaseModel):
@@ -125,7 +218,7 @@ class RepairStatusUpdate(BaseModel):
 
 class ExtraCostRequest(BaseModel):
     extra_cost: Decimal = Field(..., gt=0)
-    description: str = Field(..., min_length=3)
+    description: str = Field(..., min_length=3, max_length=500)
 
 
 class ExtraCostDecision(BaseModel):
@@ -148,8 +241,11 @@ class AppointmentOut(BaseModel):
     mechanic_name: Optional[str] = None
     appointment_date: date
     time_slot: str
+    start_time: Optional[time] = None
+    end_time: Optional[time] = None
     status: AppointmentStatus
     problem_description: Optional[str] = None
+    rejection_reason: Optional[str] = None
     extra_cost: Decimal = Decimal("0.00")
     extra_cost_description: Optional[str] = None
     extra_cost_approved: Optional[bool] = None
@@ -176,6 +272,8 @@ class PaymentOut(BaseModel):
     amount: Decimal
     payment_date: datetime
     method: PaymentMethod
+    transaction_ref: Optional[str] = None
+    idempotency_key: Optional[str] = None
 
 
 # --- Notifications & Reports ---

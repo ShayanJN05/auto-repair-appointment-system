@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -52,29 +54,90 @@ def decode_access_token(token: str) -> dict:
         ) from exc
 
 
+@dataclass
+class _OTPEntry:
+    code: str
+    expires_at: datetime
+    last_sent_at: datetime
+    failed_attempts: int = 0
+    locked_until: datetime | None = None
+
+
 class OTPManager:
-    """In-memory OTP store with 5-minute TTL for FR-01 / UC01."""
+    """
+    Thread-safe OTP store with:
+    - 5-minute TTL
+    - Resend cooldown rate limit (429 Too Many Requests)
+    - Max failed verification attempts + temporary lockout (429 Too Many Requests)
+    """
 
     def __init__(self):
-        self._store: dict[str, tuple[str, datetime]] = {}
+        self._lock = threading.Lock()
+        self._store: dict[str, _OTPEntry] = {}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._store.clear()
 
     def generate(self, mobile: str) -> str:
-        code = f"{secrets.randbelow(900000) + 100000}"
-        self._store[mobile] = (code, datetime.now(timezone.utc) + timedelta(minutes=5))
-        return code
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            entry = self._store.get(mobile)
+            if entry:
+                if entry.locked_until and now < entry.locked_until:
+                    remaining = int((entry.locked_until - now).total_seconds())
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"حساب موقتاً قفل شده است. لطفاً {remaining} ثانیه دیگر تلاش کنید.",
+                    )
+                cooldown = timedelta(seconds=settings.OTP_RESEND_COOLDOWN_SECONDS)
+                if now - entry.last_sent_at < cooldown:
+                    wait = int((cooldown - (now - entry.last_sent_at)).total_seconds())
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"لطفاً پیش از درخواست مجدد کد، {wait} ثانیه صبر کنید.",
+                    )
+
+            code = f"{secrets.randbelow(900000) + 100000}"
+            self._store[mobile] = _OTPEntry(
+                code=code,
+                expires_at=now + timedelta(minutes=5),
+                last_sent_at=now,
+                failed_attempts=0,
+                locked_until=None,
+            )
+            return code
 
     def verify(self, mobile: str, code: str) -> bool:
-        entry = self._store.get(mobile)
-        if not entry:
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            entry = self._store.get(mobile)
+            if not entry:
+                return False
+
+            if entry.locked_until and now < entry.locked_until:
+                remaining = int((entry.locked_until - now).total_seconds())
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"تعداد تلاش ناموفق بیش از حد مجاز است. لطفاً {remaining} ثانیه دیگر تلاش کنید.",
+                )
+
+            if now > entry.expires_at:
+                self._store.pop(mobile, None)
+                return False
+
+            if hmac.compare_digest(entry.code, code):
+                self._store.pop(mobile, None)
+                return True
+
+            entry.failed_attempts += 1
+            if entry.failed_attempts >= settings.OTP_MAX_ATTEMPTS:
+                entry.locked_until = now + timedelta(seconds=settings.OTP_LOCKOUT_SECONDS)
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="به دلیل تلاش‌های ناموفق متعدد، درخواست کد برای این شماره موقتاً قفل شد.",
+                )
             return False
-        saved_code, expires_at = entry
-        if datetime.now(timezone.utc) > expires_at:
-            self._store.pop(mobile, None)
-            return False
-        if hmac.compare_digest(saved_code, code):
-            self._store.pop(mobile, None)
-            return True
-        return False
 
 
 otp_manager = OTPManager()
@@ -90,7 +153,14 @@ def get_current_user(
             detail="ابتدا وارد سیستم شوید.",
         )
     payload = decode_access_token(credentials.credentials)
-    user_id = int(payload["sub"])
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="ساختار توکن احراز هویت نامعتبر است.",
+        ) from exc
+
     user = db.query(User).filter(User.user_id == user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="کاربر یافت نشد.")

@@ -1,5 +1,7 @@
 from datetime import datetime
-from fastapi import BackgroundTasks, HTTPException
+import threading
+from fastapi import BackgroundTasks, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.gateways.payment_gateway import AbstractPaymentGateway, MockPaymentGateway
@@ -11,8 +13,25 @@ from backend.repositories.appointment_repo import AppointmentRepository
 from backend.repositories.payment_repo import PaymentRepository
 
 
+class PaymentLockManager:
+    """Per-appointment lock ensuring atomic payment settlement & preventing double charges."""
+
+    def __init__(self):
+        self._guard = threading.Lock()
+        self._locks: dict[int, threading.Lock] = {}
+
+    def get_lock(self, appointment_id: int) -> threading.Lock:
+        with self._guard:
+            if appointment_id not in self._locks:
+                self._locks[appointment_id] = threading.Lock()
+            return self._locks[appointment_id]
+
+
+payment_lock_manager = PaymentLockManager()
+
+
 class PaymentService:
-    """Implements FR-07 / UC07: Invoice Settlement, Payment Processing & Delivery."""
+    """Implements FR-07 / UC07: Atomic Invoice Settlement, Idempotency-Key & Role-Guarded IN_PERSON."""
 
     def __init__(
         self,
@@ -31,39 +50,76 @@ class PaymentService:
         appointment_id: int,
         method: PaymentMethod,
         current_user: User,
+        idempotency_key: str | None = None,
         bg: BackgroundTasks | None = None,
     ) -> Payment:
-        ap = self.appt_repo.get_by_id(appointment_id)
-        if not ap:
-            raise HTTPException(status_code=404, detail="نوبت یافت نشد.")
-        if current_user.role == UserRole.CUSTOMER and ap.customer_id != current_user.user_id:
-            raise HTTPException(status_code=403, detail="دسترسی غیرمجاز.")
-        if ap.status != AppointmentStatus.READY:
-            raise HTTPException(status_code=400, detail="پرداخت فقط پس از آماده شدن خودرو (READY) مجاز است.")
-        if self.pay_repo.get_by_appointment(appointment_id):
-            raise HTTPException(status_code=400, detail="صورتحساب این نوبت قبلاً پرداخت شده است.")
+        # Role guard: only RECEPTIONIST or ADMIN may record IN_PERSON cash/POS settlement
+        if method == PaymentMethod.IN_PERSON and current_user.role == UserRole.CUSTOMER:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ثبت پرداخت حضوری فقط توسط پذیرشگر یا مدیر سیستم مجاز است.",
+            )
 
-        total_amount = ap.calculate_total_amount()
-        ok, tx_ref = self.gateway.charge(total_amount, ap.tracking_code)
-        if not ok:
-            raise HTTPException(status_code=502, detail="خطا در ارتباط با درگاه پرداخت بانکی.")
+        lock = payment_lock_manager.get_lock(appointment_id)
+        with lock:
+            # Idempotency check
+            if idempotency_key:
+                existing_by_key = self.pay_repo.get_by_idempotency_key(idempotency_key)
+                if existing_by_key:
+                    if existing_by_key.appointment_id != appointment_id:
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="کلید یکتای پرداخت (Idempotency-Key) قبلاً برای نوبت دیگری استفاده شده است.",
+                        )
+                    return existing_by_key
 
-        payment = Payment(
-            appointment_id=ap.appointment_id,
-            amount=total_amount,
-            payment_date=datetime.utcnow(),
-            method=method,
-        )
-        payment = self.pay_repo.add(payment)
+            ap = self.appt_repo.get_by_id(appointment_id)
+            if not ap:
+                raise HTTPException(status_code=404, detail="نوبت یافت نشد.")
+            if current_user.role == UserRole.CUSTOMER and ap.customer_id != current_user.user_id:
+                raise HTTPException(status_code=403, detail="دسترسی غیرمجاز.")
+            if self.pay_repo.get_by_appointment(appointment_id):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="صورتحساب این نوبت قبلاً پرداخت شده است.")
+            if ap.status != AppointmentStatus.READY:
+                raise HTTPException(status_code=400, detail="پرداخت فقط پس از آماده شدن خودرو (READY) مجاز است.")
 
-        ap.status = AppointmentStatus.COMPLETED
-        self.appt_repo.save(ap)
+            total_amount = ap.calculate_total_amount()
+            ok, tx_ref = self.gateway.charge(total_amount, ap.tracking_code)
+            if not ok:
+                raise HTTPException(status_code=502, detail="خطا در ارتباط با درگاه پرداخت بانکی.")
+
+            # Single atomic transaction for Payment creation + Appointment COMPLETED transition
+            payment = Payment(
+                appointment_id=ap.appointment_id,
+                amount=total_amount,
+                payment_date=datetime.utcnow(),
+                method=method,
+                transaction_ref=tx_ref,
+                idempotency_key=idempotency_key,
+            )
+            try:
+                self.db.add(payment)
+                ap.status = AppointmentStatus.COMPLETED
+                self.db.commit()
+                self.db.refresh(payment)
+            except IntegrityError as exc:
+                self.db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="تراکنش تکراری تشخیص داده شد.",
+                ) from exc
+
+            customer_mobile = ap.customer.mobile
+            tracking_code = ap.tracking_code
 
         if self.session_factory:
-            msg = f"پرداخت مبلغ {total_amount:,.0f} تومان ({method.value}) با موفقیت انجام شد. رسید: {tx_ref}. خودرو تحویل و پرونده {ap.tracking_code} بسته شد."
+            msg = (
+                f"پرداخت مبلغ {total_amount:,.0f} تومان ({method.value}) با موفقیت انجام شد. "
+                f"شماره پیگیری: {tx_ref}. خودرو تحویل و پرونده {tracking_code} بسته شد."
+            )
             if bg is not None:
-                bg.add_task(dispatch_notification_task, self.session_factory, ap.appointment_id, ap.customer.mobile, msg)
+                bg.add_task(dispatch_notification_task, self.session_factory, appointment_id, customer_mobile, msg)
             else:
-                dispatch_notification_task(self.session_factory, ap.appointment_id, ap.customer.mobile, msg)
+                dispatch_notification_task(self.session_factory, appointment_id, customer_mobile, msg)
 
         return payment

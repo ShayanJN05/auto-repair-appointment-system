@@ -12,6 +12,7 @@ from backend.routers import admin, appointments, auth, payments, services, vehic
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.validate_runtime_security()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -30,10 +31,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 
 app.include_router(auth.router)
@@ -53,4 +54,4 @@ def serve_frontend():
 
 @app.get("/health", tags=["Health"])
 def health_check():
-    return {"status": "ok", "service": settings.APP_NAME}
+    return {"status": "ok", "service": settings.APP_NAME, "version": settings.APP_VERSION}

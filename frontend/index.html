@@ -202,7 +202,7 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">کد تایید ۶ رقمی</label>
             <input id="otp-code" type="text" dir="ltr" placeholder="123456" class="w-full border border-slate-300 focus:border-emerald-500 outline-none rounded-xl px-3.5 py-2.5 text-sm text-center tracking-[0.4em] font-bold" />
           </div>
-          <div id="otp-new-user-fields" class="hidden space-y-2.5">
+          <div id="otp-new-user-fields" class="space-y-2.5">
             <input id="otp-fullname" type="text" placeholder="نام و نام خانوادگی (الزامی برای کاربر جدید)" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
             <input id="otp-address" type="text" placeholder="آدرس پستی (اختیاری)" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
           </div>
@@ -482,7 +482,7 @@ async function requestOtp() {
     state.debugOtp = res.otp_debug_code || '';
     document.getElementById('otp-step2').classList.remove('hidden');
     document.getElementById('otp-debug-val').textContent = state.debugOtp || '---';
-    document.getElementById('otp-new-user-fields').classList.toggle('hidden', res.is_registered);
+    // Uniform anti-enumeration response: keep optional registration fields visible
     showToast(res.message);
   } catch (e) { showToast(e.message, 'error'); }
 }
@@ -767,7 +767,8 @@ function renderCustomerOverview() {
                   <span class="flex items-center gap-1"><i data-lucide="clock" class="w-3.5 h-3.5"></i> ${a.time_slot}</span>
                   <span class="flex items-center gap-1"><i data-lucide="user-cog" class="w-3.5 h-3.5"></i> مکانیک: ${escapeHtml(a.mechanic_name || 'در انتظار تخصیص')}</span>
                 </div>
-                ${a.problem_description ? `<p class="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 mt-1">${escapeHtml(a.problem_description)}</p>` : ''}
+                ${a.problem_description ? `<p class="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 mt-1"><b>شرح خرابی:</b> ${escapeHtml(a.problem_description)}</p>` : ''}
+                ${a.rejection_reason ? `<p class="text-xs text-rose-700 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200 mt-1"><b>علت رد نوبت:</b> ${escapeHtml(a.rejection_reason)}</p>` : ''}
               </div>
 
               <div class="text-left space-y-1">
@@ -1417,21 +1418,31 @@ function openInvoiceModal(id) {
   if (a.is_paid) {
     act.innerHTML = `<div class="col-span-2 text-center py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-xs">✓ این صورتحساب با موفقیت تسویه و خودرو تحویل داده شده است.</div>`;
   } else {
-    act.innerHTML = `
-      <button onclick="payInvoice(${a.appointment_id}, 'ONLINE')" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
-        <i data-lucide="credit-card" class="w-4 h-4"></i> پرداخت آنلاین
-      </button>
-      <button onclick="payInvoice(${a.appointment_id}, 'IN_PERSON')" class="py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
-        <i data-lucide="banknote" class="w-4 h-4"></i> پرداخت حضوری
-      </button>
-    `;
+    if (state.user.role === 'CUSTOMER') {
+      act.innerHTML = `
+        <button onclick="payInvoice(${a.appointment_id}, 'ONLINE')" class="col-span-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <i data-lucide="credit-card" class="w-4 h-4"></i> پرداخت آنلاین از طریق درگاه بانکی
+        </button>
+      `;
+    } else {
+      act.innerHTML = `
+        <button onclick="payInvoice(${a.appointment_id}, 'IN_PERSON')" class="col-span-2 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <i data-lucide="banknote" class="w-4 h-4"></i> ثبت تسویه حضوری و تحویل خودرو
+        </button>
+      `;
+    }
   }
   openModal('invoice-modal');
 }
 
 async function payInvoice(id, method) {
   try {
-    await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ appointment_id: id, method }) });
+    const idemKey = `pay-${id}-${method}-${Date.now()}`;
+    await apiFetch('/api/payments', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idemKey },
+      body: JSON.stringify({ appointment_id: id, method }),
+    });
     closeModal('invoice-modal');
     showToast('پرداخت با موفقیت انجام شد و پرونده به COMPLETED تغییر یافت.');
     await refreshAll();

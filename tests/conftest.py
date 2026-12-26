@@ -5,10 +5,12 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base, get_db, get_session_factory, seed_initial_data
 from backend.main import app
+from backend.services.security import otp_manager
 
 
 @pytest.fixture()
 def test_session_factory(tmp_path):
+    otp_manager.reset()
     db_file = tmp_path / "test_auto_repair.db"
     engine = create_engine(
         f"sqlite:///{db_file}",

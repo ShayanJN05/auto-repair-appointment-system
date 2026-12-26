@@ -10,6 +10,9 @@ class PaymentRepository:
     def get_by_appointment(self, appointment_id: int) -> Payment | None:
         return self.db.query(Payment).filter(Payment.appointment_id == appointment_id).first()
 
+    def get_by_idempotency_key(self, idempotency_key: str) -> Payment | None:
+        return self.db.query(Payment).filter(Payment.idempotency_key == idempotency_key).first()
+
     def list_all(self) -> list[Payment]:
         return self.db.query(Payment).order_by(Payment.payment_id.desc()).all()
 
